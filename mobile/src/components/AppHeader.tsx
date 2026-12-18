@@ -13,6 +13,7 @@ interface Props {
   roleSummary: UserRoleSummary | null;
   keyboardVisible: boolean;
   syncing?: boolean;
+  pendingSyncCount?: number;
   updateAvailable?: boolean;
   onSyncAll: () => void;
   onApplyUpdate: () => void;
@@ -31,6 +32,7 @@ export function AppHeader({
   roleSummary,
   keyboardVisible,
   syncing,
+  pendingSyncCount = 0,
   updateAvailable,
   onSyncAll,
   onApplyUpdate,
@@ -46,12 +48,21 @@ export function AppHeader({
           <View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={[styles.headerTitle, { color: theme.text }]}>SmartWeek</Text>
-              <View
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={onSyncAll}
+                disabled={syncing}
                 style={[
                   styles.syncPill,
                   {
-                    backgroundColor: connectionMode === 'cloud' ? theme.successSoft : theme.warningSoft,
-                    borderColor: connectionMode === 'cloud' ? theme.success : theme.warningBorder,
+                    backgroundColor:
+                      connectionMode === 'cloud' && pendingSyncCount === 0
+                        ? theme.successSoft
+                        : theme.warningSoft,
+                    borderColor:
+                      connectionMode === 'cloud' && pendingSyncCount === 0
+                        ? theme.success
+                        : theme.warningBorder,
                   },
                 ]}
               >
@@ -59,12 +70,21 @@ export function AppHeader({
                   style={{
                     fontSize: 9.5,
                     fontWeight: '700',
-                    color: connectionMode === 'cloud' ? theme.success : theme.warningText,
+                    color:
+                      connectionMode === 'cloud' && pendingSyncCount === 0
+                        ? theme.success
+                        : theme.warningText,
                   }}
                 >
-                  {connectionMode === 'cloud' ? '☁️ Cloud ✓' : '📱 Offline'}
+                  {pendingSyncCount > 0
+                    ? connectionMode === 'offline'
+                      ? `📱 Offline • ${pendingSyncCount} chờ`
+                      : `⏳ Chờ đồng bộ (${pendingSyncCount})`
+                    : connectionMode === 'cloud'
+                      ? '☁️ Cloud ✓'
+                      : '📱 Offline'}
                 </Text>
-              </View>
+              </TouchableOpacity>
             </View>
             <Text style={{ fontSize: 11, color: theme.textSubtle }}>
               {completedCount}/{totalCount} hoàn thành • Nhắc trước {minutesBefore}p

@@ -290,7 +290,7 @@ export const localFallback = {
   }): Promise<MobileEvent> {
     const events = await getAllEvents();
     const created: MobileEvent = {
-      id: `ev-${Date.now()}`,
+      id: `local-ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: payload.title,
       location: payload.location ?? null,
       description: payload.description,
@@ -304,6 +304,31 @@ export const localFallback = {
     };
     await writeJson(await scopedKey(PREFIX_EVENTS), [...events, created]);
     return created;
+  },
+
+  async cacheCloudEvents(start: string, end: string, cloudEvents: MobileEvent[]): Promise<void> {
+    const key = await scopedKey(PREFIX_EVENTS);
+    const existing = await readJson<MobileEvent[]>(key, []);
+    const s = new Date(start).getTime();
+    const e = new Date(end).getTime();
+    const cloudIds = new Set(cloudEvents.map((ev) => ev.id));
+    // Keep events outside this date window + any unsynced local-ev-* drafts
+    const kept = existing.filter((ev) => {
+      if (cloudIds.has(ev.id)) return false;
+      if (ev.id.startsWith('local-ev-')) return true;
+      const t = new Date(ev.start).getTime();
+      return t < s || t > e;
+    });
+    await writeJson(key, [...kept, ...cloudEvents]);
+  },
+
+  async removeLocalEventById(id: string): Promise<void> {
+    const key = await scopedKey(PREFIX_EVENTS);
+    const existing = await readJson<MobileEvent[]>(key, []);
+    const next = existing.filter((ev) => ev.id !== id);
+    if (next.length !== existing.length) {
+      await writeJson(key, next);
+    }
   },
 
   async updateEvent(id: string, payload: Partial<MobileEvent>): Promise<MobileEvent> {
