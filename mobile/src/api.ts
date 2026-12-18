@@ -1,6 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { localFallback } from './localFallback';
+import {
+  enqueueOfflineComplete,
+  enqueueOfflineCreate,
+  enqueueOfflineDelete,
+  enqueueOfflineUpdate,
+  getPendingSyncCount,
+  readOfflineQueue,
+  refreshPendingSyncCount,
+  subscribePendingSyncCount,
+  writeOfflineQueue,
+} from './offlineSync';
+
+export { getPendingSyncCount, refreshPendingSyncCount, subscribePendingSyncCount };
 
 const STORAGE_TOKEN = 'smartweek_mobile_token';
 const STORAGE_REFRESH = 'smartweek_mobile_refresh';
@@ -440,6 +453,95 @@ async function withFallback<T>(remote: () => Promise<T>, local: () => Promise<T>
   }
 }
 
+let syncQueueInFlight: Promise<{ synced: number; remaining: number }> | null = null;
+
+/**
+ * Replays queued offline event mutations (create/update/complete/delete) to Neon PostgreSQL
+ * once connectivity and a real JWT session are available.
+ */
+export async function flushOfflineEventQueue(): Promise<{ synced: number; remaining: number }> {
+  if (syncQueueInFlight) return syncQueueInFlight;
+
+  syncQueueInFlight = (async () => {
+    if (!cachedToken || shouldUseLocalOnly()) {
+      const remaining = await refreshPendingSyncCount();
+      return { synced: 0, remaining };
+    }
+    const ops = await readOfflineQueue();
+    if (ops.length === 0) {
+      await refreshPendingSyncCount();
+      return { synced: 0, remaining: 0 };
+    }
+
+    const remaining = [...ops];
+    const localIdMap = new Map<string, string>();
+    let synced = 0;
+
+    while (remaining.length > 0) {
+      const op = remaining[0];
+      try {
+        if (op.type === 'create') {
+          const res = await request<{ data: MobileEvent }>('/events', {
+            method: 'POST',
+            body: JSON.stringify(op.payload),
+          });
+          localIdMap.set(op.localId, res.data.id);
+          await localFallback.removeLocalEventById(op.localId).catch(() => {});
+          remaining.shift();
+          await writeOfflineQueue(remaining);
+          synced++;
+        } else if (op.type === 'update') {
+          const targetId = localIdMap.get(op.eventId) || op.eventId;
+          if (!targetId.startsWith('local-ev-')) {
+            await request<{ data: MobileEvent }>(`/events/${targetId}`, {
+              method: 'PATCH',
+              body: JSON.stringify(op.payload),
+            });
+            synced++;
+          }
+          remaining.shift();
+          await writeOfflineQueue(remaining);
+        } else if (op.type === 'complete') {
+          const targetId = localIdMap.get(op.eventId) || op.eventId;
+          if (!targetId.startsWith('local-ev-')) {
+            await request<{ data: MobileEvent }>(`/events/${targetId}/complete`, {
+              method: 'PATCH',
+              body: JSON.stringify({ isCompleted: op.isCompleted }),
+            });
+            synced++;
+          }
+          remaining.shift();
+          await writeOfflineQueue(remaining);
+        } else if (op.type === 'delete') {
+          const targetId = localIdMap.get(op.eventId) || op.eventId;
+          if (!targetId.startsWith('local-ev-')) {
+            await request(`/events/${targetId}`, { method: 'DELETE' });
+            synced++;
+          }
+          remaining.shift();
+          await writeOfflineQueue(remaining);
+        }
+      } catch (err: any) {
+        const status = err?.status;
+        if (!status || status === 503 || status === 401 || status >= 500) {
+          if (!status || status === 503) setConnectionMode('offline');
+          break;
+        }
+        // Permanently invalid (400) or already removed on server (404) -> drop so queue never deadlocks
+        remaining.shift();
+        await writeOfflineQueue(remaining);
+      }
+    }
+
+    if (synced > 0) setConnectionMode('cloud');
+    return { synced, remaining: remaining.length };
+  })().finally(() => {
+    syncQueueInFlight = null;
+  });
+
+  return syncQueueInFlight;
+}
+
 export const mobileApi = {
   // ─── Auth ──────────────────────────────────────────────────────
   login: (email: string, password: string) =>
@@ -479,8 +581,10 @@ export const mobileApi = {
   getEvents: (start: string, end: string) =>
     withFallback(
       async () => {
+        await flushOfflineEventQueue().catch(() => {});
         const qs = `?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
         const res = await request<{ data: MobileEvent[] }>(`/events${qs}`);
+        void localFallback.cacheCloudEvents(start, end, res.data).catch(() => {});
         return res.data;
       },
       () => localFallback.getEvents(start, end)
@@ -505,11 +609,23 @@ export const mobileApi = {
         });
         return res.data;
       },
-      () => localFallback.createEvent(payload)
+      async () => {
+        const created = await localFallback.createEvent(payload);
+        await enqueueOfflineCreate(created.id, payload);
+        return created;
+      }
     ),
 
-  updateEvent: (id: string, payload: Partial<MobileEvent>) =>
-    withFallback(
+  updateEvent: (id: string, payload: Partial<MobileEvent>) => {
+    if (id.startsWith('local-ev-')) {
+      return (async () => {
+        const updated = await localFallback.updateEvent(id, payload);
+        await enqueueOfflineUpdate(id, payload);
+        if (!shouldUseLocalOnly()) void flushOfflineEventQueue().catch(() => {});
+        return updated;
+      })();
+    }
+    return withFallback(
       async () => {
         const res = await request<{ data: MobileEvent }>(`/events/${id}`, {
           method: 'PATCH',
@@ -517,11 +633,24 @@ export const mobileApi = {
         });
         return res.data;
       },
-      () => localFallback.updateEvent(id, payload)
-    ),
+      async () => {
+        const updated = await localFallback.updateEvent(id, payload);
+        await enqueueOfflineUpdate(id, payload);
+        return updated;
+      }
+    );
+  },
 
-  toggleComplete: (id: string, isCompleted: boolean) =>
-    withFallback(
+  toggleComplete: (id: string, isCompleted: boolean) => {
+    if (id.startsWith('local-ev-')) {
+      return (async () => {
+        const updated = await localFallback.toggleComplete(id, isCompleted);
+        await enqueueOfflineComplete(id, isCompleted);
+        if (!shouldUseLocalOnly()) void flushOfflineEventQueue().catch(() => {});
+        return updated;
+      })();
+    }
+    return withFallback(
       async () => {
         const res = await request<{ data: MobileEvent }>(`/events/${id}/complete`, {
           method: 'PATCH',
@@ -529,14 +658,31 @@ export const mobileApi = {
         });
         return res.data;
       },
-      () => localFallback.toggleComplete(id, isCompleted)
-    ),
+      async () => {
+        const updated = await localFallback.toggleComplete(id, isCompleted);
+        await enqueueOfflineComplete(id, isCompleted);
+        return updated;
+      }
+    );
+  },
 
-  deleteEvent: (id: string) =>
-    withFallback(
+  deleteEvent: (id: string) => {
+    if (id.startsWith('local-ev-')) {
+      return (async () => {
+        const res = await localFallback.deleteEvent(id);
+        await enqueueOfflineDelete(id);
+        return res;
+      })();
+    }
+    return withFallback(
       () => request(`/events/${id}`, { method: 'DELETE' }),
-      () => localFallback.deleteEvent(id)
-    ),
+      async () => {
+        const res = await localFallback.deleteEvent(id);
+        await enqueueOfflineDelete(id);
+        return res;
+      }
+    );
+  },
 
   suggestReschedule: (id: string, searchFrom: string, searchTo: string, count = 3) =>
     withFallback(
