@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "short_name": "SmartWeek",
+  "name": "SmartWeek — Quản lý lịch tuần thông minh",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#ffffff",
+  "theme_color": "#18181b",
+  "display": "standalone",
+  "orientation": "portrait"
+}

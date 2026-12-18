@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "SmartWeek",
+    "slug": "smartweek-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "vn.smartweek.app"
+    },
+    "android": {
+      "package": "vn.smartweek.app"
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
