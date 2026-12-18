@@ -15,11 +15,15 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import {
   clearSession,
+  flushOfflineEventQueue,
   getConnectionMode,
+  getPendingSyncCount,
   hydrateSession,
   mobileApi,
+  refreshPendingSyncCount,
   saveTheme,
   subscribeConnectionMode,
+  subscribePendingSyncCount,
   type ConnectionMode,
   type DdutNotificationItem,
   type MobileEvent,
@@ -108,6 +112,7 @@ export default function App() {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const keyboardVisible = keyboardHeight > 0;
   const [syncingAll, setSyncingAll] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => getPendingSyncCount());
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   useEffect(() => {
@@ -129,15 +134,18 @@ export default function App() {
 
   useEffect(() => {
     const unsubMode = subscribeConnectionMode(setConnectionMode);
+    const unsubPending = subscribePendingSyncCount(setPendingSyncCount);
     const unsubUpdate = subscribePwaUpdateAvailable(() => setUpdateAvailable(true));
     hydrateSession()
       .then(({ user: savedUser, theme: savedTheme }) => {
         setThemeMode(savedTheme);
         if (savedUser) setUser(savedUser);
+        void refreshPendingSyncCount();
       })
       .finally(() => setBooting(false));
     return () => {
       unsubMode();
+      unsubPending();
       unsubUpdate();
     };
   }, []);
@@ -229,15 +237,51 @@ export default function App() {
     } catch {}
   }, [user]);
 
+  const loadEventsRef = useRef(loadEvents);
+  loadEventsRef.current = loadEvents;
+
   // Initial user-scoped data hydration (does NOT re-run when shifting weeks)
   useEffect(() => {
     if (!user) return;
     void requestNotificationPermission();
+    void refreshPendingSyncCount();
     void loadMe();
     void loadReminderState();
     void loadWorkspaces();
     void loadChatHistory();
   }, [user, loadMe, loadReminderState, loadWorkspaces, loadChatHistory]);
+
+  // Automatically flush queued offline events when browser regains connectivity or returns to foreground
+  useEffect(() => {
+    if (!user || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const tryAutoSync = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const res = await flushOfflineEventQueue().catch(() => ({ synced: 0, remaining: 0 }));
+      if (res.synced > 0) {
+        await loadEventsRef.current();
+        pushBanner({
+          id: `offline-synced-${Date.now()}`,
+          title: '☁️ Đã đồng bộ lịch ngoại tuyến',
+          body: `Đã tự động cập nhật ${res.synced} thay đổi lên Cloud PostgreSQL.`,
+          timeLabel: `${pad2(new Date().getHours())}:${pad2(new Date().getMinutes())}`,
+        });
+      }
+    };
+    const onOnline = () => {
+      void tryAutoSync();
+    };
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void tryAutoSync();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user, pushBanner]);
 
   // Week-scoped events fetch
   useEffect(() => {
@@ -377,6 +421,7 @@ export default function App() {
     if (!user || syncingAll) return;
     setSyncingAll(true);
     try {
+      const syncRes = await flushOfflineEventQueue().catch(() => ({ synced: 0, remaining: 0 }));
       const [hasUpdate] = await Promise.all([
         checkForPwaUpdate(),
         loadEvents(),
@@ -385,11 +430,19 @@ export default function App() {
         loadChatHistory(),
         loadReminderState(),
       ]);
+      if (syncRes.synced > 0) {
+        pushBanner({
+          id: `manual-sync-${Date.now()}`,
+          title: '☁️ Đã đồng bộ lịch ngoại tuyến',
+          body: `Đã cập nhật ${syncRes.synced} thay đổi lên Cloud PostgreSQL.`,
+          timeLabel: `${pad2(new Date().getHours())}:${pad2(new Date().getMinutes())}`,
+        });
+      }
       if (hasUpdate) setUpdateAvailable(true);
     } finally {
       setSyncingAll(false);
     }
-  }, [user, syncingAll, loadEvents, loadMe, loadWorkspaces, loadChatHistory, loadReminderState]);
+  }, [user, syncingAll, loadEvents, loadMe, loadWorkspaces, loadChatHistory, loadReminderState, pushBanner]);
 
   const handleLogout = () => {
     void clearSession();
@@ -402,6 +455,7 @@ export default function App() {
     setViewingCalendar(null);
     setChatMessages([]);
     setRoleSummary(null);
+    setPendingSyncCount(0);
     setActiveTab('schedule');
     setUser(null);
   };
@@ -441,6 +495,7 @@ export default function App() {
         roleSummary={roleSummary}
         keyboardVisible={keyboardVisible}
         syncing={syncingAll}
+        pendingSyncCount={pendingSyncCount}
         updateAvailable={updateAvailable}
         onSyncAll={() => void handleSyncAll()}
         onApplyUpdate={() => void forceUpdatePwa()}
