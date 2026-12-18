@@ -1,0 +1,96 @@
+name: SmartWeek CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-verify-and-build:
+    name: CI — Security, TypeCheck & PWA Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Security Check — Ensure no .env secrets are committed
+        working-directory: .
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.|$)'; then
+            echo "ERROR: .env file is tracked in git!"
+            exit 1
+          fi
+          echo "OK: No .env files tracked in repository."
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: TypeScript Strict Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build Expo Web + iOS Safari PWA
+        run: npm run build:web
+
+      - name: Verify PWA build artifacts
+        run: |
+          test -f dist-web/index.html
+          test -f dist-web/manifest.json
+          test -f dist-web/sw.js
+          echo "PWA build artifacts verified successfully."
+
+  cd-deploy-vercel:
+    name: CD — Deploy Production to Vercel
+    needs: ci-verify-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Deploy to Vercel Production (when VERCEL_TOKEN is configured)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN secret not set — skipping CLI deploy (use Vercel Git Integration or add VERCEL_TOKEN secret for automatic CLI deploy)."
+            exit 0
+          fi
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx vercel build --prod --token="$VERCEL_TOKEN"
+          npx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
