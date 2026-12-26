@@ -38,6 +38,7 @@ interface Props {
   onAppendMessages: (items: ChatItem[]) => void;
   onClearHistory: () => void;
   onEventsMutated: () => Promise<void>;
+  onOpenSmartImport?: () => void;
 }
 
 const QUICK_PROMPTS = [
@@ -99,6 +100,7 @@ export function ChatTab({
   onAppendMessages,
   onClearHistory,
   onEventsMutated,
+  onOpenSmartImport,
 }: Props) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -399,6 +401,17 @@ export function ChatTab({
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          {onOpenSmartImport ? (
+            <TouchableOpacity
+              onPress={onOpenSmartImport}
+              style={[
+                styles.voiceToggleChip,
+                { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+              ]}
+            >
+              <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.primaryText }}>✨ Nhập lịch</Text>
+            </TouchableOpacity>
+          ) : null}
           {ttsSupported ? (
             <TouchableOpacity
               onPress={() => {
