@@ -478,14 +478,32 @@ export function analyzeImportedEvents(
 
     if (conflicts.length > 0 && !isDuplicate) {
       conflictCount++;
-      const alt = findSmartAlternativeSlot(startMs, endMs - startMs, category, occupied);
-      if (alt) {
-        suggestedStart = alt.startIso;
-        suggestedEnd = alt.endIso;
-        suggestedDateVN = getVNDateKey(alt.startIso);
-        suggestedTimeVN = `${formatVNTime(alt.startIso)}–${formatVNTime(alt.endIso)}`;
-        suggestionReason = alt.reason;
-        useSuggestionByDefault = mode !== "keep_original";
+      // Prefer AI's own reasoned suggested slot if valid & mathematically overlap-free; else deterministic fallback
+      const aiSugStart = String(raw?.aiSuggestedStart || "").trim();
+      const aiSugEnd = String(raw?.aiSuggestedEnd || "").trim();
+      if (isValidIso(aiSugStart) && isValidIso(aiSugEnd)) {
+        const asMs = Date.parse(aiSugStart);
+        const aeMs = Date.parse(aiSugEnd);
+        const aiOverlaps = aeMs <= asMs || occupied.some((o) => Math.max(asMs, o.startMs) < Math.min(aeMs, o.endMs));
+        if (!aiOverlaps) {
+          suggestedStart = new Date(asMs).toISOString();
+          suggestedEnd = new Date(aeMs).toISOString();
+          suggestedDateVN = getVNDateKey(suggestedStart);
+          suggestedTimeVN = `${formatVNTime(suggestedStart)}–${formatVNTime(suggestedEnd)}`;
+          suggestionReason = aiReason || `AI đề xuất dời sang ${suggestedDateVN} ${suggestedTimeVN} để tránh trùng lịch`;
+          useSuggestionByDefault = mode !== "keep_original";
+        }
+      }
+      if (!suggestedStart) {
+        const alt = findSmartAlternativeSlot(startMs, endMs - startMs, category, occupied);
+        if (alt) {
+          suggestedStart = alt.startIso;
+          suggestedEnd = alt.endIso;
+          suggestedDateVN = getVNDateKey(alt.startIso);
+          suggestedTimeVN = `${formatVNTime(alt.startIso)}–${formatVNTime(alt.endIso)}`;
+          suggestionReason = alt.reason;
+          useSuggestionByDefault = mode !== "keep_original";
+        }
       }
     }
 

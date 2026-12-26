@@ -218,8 +218,8 @@ export async function handleImportRoutes(
 - Trích xuất CHÍNH XÁC từng sự kiện từ nguồn đầu vào, giữ đúng ngày giờ gốc. KHÔNG tự thêm sự kiện mới ngoài dữ liệu nguồn.`
           : `CHẾ ĐỘ: THÔNG MINH + TỰ TRÁNH TRÙNG (SMART RESOLVE)
 - Trích xuất đầy đủ mọi sự kiện từ nguồn đầu vào.
-- Với các việc có giờ rõ ràng: giữ chính xác ngày giờ (hệ thống sẽ đối chiếu trùng lịch và đề xuất dời giờ thông minh nếu trùng).
-- Với các mục tiêu/công việc chưa ghi giờ cụ thể trong văn bản (VD: "ôn CNPM 2 tiếng", "đi gym 2 buổi"): TỰ ĐỘNG xếp vào đúng các KHUNG GIỜ TRỐNG ở trên, đánh dấu "isAutoAdded": true và giải thích lý do chọn giờ đó trong "aiReason".`;
+- Với các việc CÓ NGÀY GIỜ CỐ ĐỊNH trong nguồn: LUÔN giữ nguyên giờ gốc từ nguồn vào "start" và "end" (để hệ thống hiển thị cảnh báo trùng rõ ràng cho người dùng); nếu thấy bị trùng với Lịch bận hiện có thì điền thêm "aiSuggestedStart" và "aiSuggestedEnd" là khung giờ trống tốt nhất (trong KHUNG GIỜ TRỐNG THỰC TẾ) kèm giải thích trong "aiReason".
+- Với các mục tiêu/công việc CHƯA ghi giờ cụ thể trong văn bản (VD: "ôn CNPM 2 tiếng", "đi gym 2 buổi"): TỰ ĐỘNG xếp thẳng vào "start"/"end" trong KHUNG GIỜ TRỐNG THỰC TẾ, đánh dấu "isAutoAdded": true và giải thích lý do trong "aiReason".`;
 
     const systemInstruction = `Bạn là SmartWeek Super-AI — chuyên gia trích xuất thời khóa biểu đa phương thức và tối ưu lịch trình cá nhân hàng đầu Việt Nam.
 Nhiệm vụ: Đọc chính xác dữ liệu người dùng cung cấp (ảnh chụp thời khóa biểu, PDF, bảng Excel, file .ics, CSV hoặc văn bản tự do) và chuyển đổi thành danh sách lịch trình chuẩn xác, tối ưu theo đúng ngữ cảnh cá nhân của người dùng.
@@ -273,7 +273,9 @@ Mẫu JSON bắt buộc:
       "priority": 3,
       "pomodoroCount": 2,
       "isAutoAdded": false,
-      "aiReason": "Lý do ngắn gọn nếu AI tự xếp giờ hoặc tự bổ sung buổi ôn (hoặc null)"
+      "aiSuggestedStart": "YYYY-MM-DDTHH:mm:00+07:00 (chỉ điền nếu start/end gốc bị trùng lịch bận, ngược lại null)",
+      "aiSuggestedEnd": "YYYY-MM-DDTHH:mm:00+07:00 (chỉ điền nếu start/end gốc bị trùng lịch bận, ngược lại null)",
+      "aiReason": "Lý do ngắn gọn nếu AI đề xuất dời giờ hoặc tự xếp giờ/thêm buổi ôn (hoặc null)"
     }
   ]
 }`;
