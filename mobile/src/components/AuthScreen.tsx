@@ -18,8 +18,8 @@ interface Props {
 
 export function AuthScreen({ theme, keyboardHeight, onAuthenticated }: Props) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('demo@smartweek.vn');
-  const [password, setPassword] = useState('SmartWeek#2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
@@ -82,9 +82,9 @@ export function AuthScreen({ theme, keyboardHeight, onAuthenticated }: Props) {
         source={require('../../assets/smartweek-logo.png')}
         style={{ width: 68, height: 68, borderRadius: 16, marginBottom: 12, alignSelf: 'center' }}
       />
-      <Text style={[styles.authTitle, { color: theme.text }]}>SmartWeek Mobile</Text>
+      <Text style={[styles.authTitle, { color: theme.text }]}>SmartWeek</Text>
       <Text style={[styles.authSubtitle, { color: theme.textSubtle }]}>
-        Lịch tuần thông minh & Trợ lý AI
+        Lịch tuần thông minh &amp; Trợ lý AI cá nhân
       </Text>
 
       <View style={[styles.authTabs, { backgroundColor: theme.cardAlt }]}>
@@ -104,8 +104,6 @@ export function AuthScreen({ theme, keyboardHeight, onAuthenticated }: Props) {
           onPress={() => {
             setAuthMode('register');
             setAuthError('');
-            if (email === 'demo@smartweek.vn') setEmail('');
-            if (password === 'SmartWeek#2026') setPassword('');
           }}
         >
           <Text style={[styles.authTabText, { color: authMode === 'register' ? theme.text : theme.textSubtle }]}>
@@ -165,19 +163,6 @@ export function AuthScreen({ theme, keyboardHeight, onAuthenticated }: Props) {
           {authLoading ? 'Đang kết nối...' : authMode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
         </Text>
       </TouchableOpacity>
-
-      <TouchableOpacity
-        style={[styles.secondaryBtn, { backgroundColor: theme.primarySoft, borderColor: theme.border }]}
-        onPress={() => {
-          setEmail('demo@smartweek.vn');
-          setPassword('SmartWeek#2026');
-          setAuthMode('login');
-        }}
-      >
-        <Text style={{ color: theme.primaryText, fontWeight: '600', fontSize: 13 }}>
-          ⚡ Dùng tài khoản demo (demo@smartweek.vn)
-        </Text>
-      </TouchableOpacity>
     </ScrollView>
   );
 }
@@ -193,5 +178,4 @@ const styles = StyleSheet.create({
   domainChip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 11 },
   primaryBtn: { borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 4 },
   primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  secondaryBtn: { borderWidth: 1, borderRadius: 10, paddingVertical: 11, alignItems: 'center' },
 });
