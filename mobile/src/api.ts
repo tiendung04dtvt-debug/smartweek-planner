@@ -186,6 +186,44 @@ export interface RescheduleCandidate {
   reasons: string[];
 }
 
+export type ImportMode = 'smart_resolve' | 'auto_plan' | 'keep_original';
+
+export interface AnalyzedImportEvent {
+  tempId: string;
+  title: string;
+  start: string;
+  end: string;
+  dateVN: string;
+  timeVN: string;
+  category: EventCategory;
+  location: string | null;
+  description: string | null;
+  priority: number;
+  pomodoroCount: number;
+  isAutoAdded: boolean;
+  aiReason: string | null;
+  isDuplicate: boolean;
+  conflicts: Array<{ title: string; timeVN: string; source: 'existing' | 'batch' }>;
+  suggestedStart: string | null;
+  suggestedEnd: string | null;
+  suggestedDateVN: string | null;
+  suggestedTimeVN: string | null;
+  suggestionReason: string | null;
+  useSuggestionByDefault: boolean;
+}
+
+export interface SmartImportAnalysis {
+  summary: string;
+  insights: string[];
+  overloadedDays: Array<{ dateVN: string; totalHours: number; eventCount: number; advice: string }>;
+  sourceType: 'image' | 'pdf' | 'xlsx' | 'ics' | 'csv' | 'text';
+  mode: ImportMode;
+  provider: string;
+  model: string;
+  stats: { total: number; conflicts: number; duplicates: number; autoAdded: number };
+  items: AnalyzedImportEvent[];
+}
+
 export interface DdutNotificationItem {
   id: string;
   eventId?: string;
@@ -1017,6 +1055,88 @@ export const mobileApi = {
     withFallback(
       () => request(`/workspaces/${workspaceId}`, { method: 'DELETE' }),
       () => localFallback.deleteWorkspace(workspaceId)
+    ),
+
+  // ─── Smart AI Schedule Import & Bulk Commit ────────────────────
+  analyzeImportSchedule: async (params: {
+    file?: { blob: Blob; name: string } | null;
+    rawText?: string;
+    userInstruction?: string;
+    mode: ImportMode;
+    targetWeekStart?: string;
+  }): Promise<SmartImportAnalysis> => {
+    if (shouldUseLocalOnly()) {
+      throw new Error('Tính năng AI Nhập & Tối ưu lịch thông minh cần kết nối mạng (Cloud).');
+    }
+    let body: FormData | string;
+    if (params.file) {
+      const form = new FormData();
+      form.append('file', params.file.blob, params.file.name);
+      if (params.rawText) form.append('rawText', params.rawText);
+      if (params.userInstruction) form.append('userInstruction', params.userInstruction);
+      form.append('mode', params.mode);
+      if (params.targetWeekStart) form.append('targetWeekStart', params.targetWeekStart);
+      body = form;
+    } else {
+      body = JSON.stringify({
+        rawText: params.rawText || '',
+        userInstruction: params.userInstruction || '',
+        mode: params.mode,
+        targetWeekStart: params.targetWeekStart || '',
+      });
+    }
+    const res = await request<{ data: SmartImportAnalysis }>('/import/analyze', {
+      method: 'POST',
+      body,
+    });
+    setConnectionMode('cloud');
+    return res.data;
+  },
+
+  commitImportedEvents: (
+    events: Array<{
+      title: string;
+      location?: string | null;
+      description?: string | null;
+      start: string;
+      end: string;
+      category: EventCategory;
+      priority?: number;
+      pomodoroCount?: number;
+      workspaceId?: string | null;
+    }>,
+    skipDuplicates = true
+  ) =>
+    withFallback(
+      async () => {
+        const res = await request<{
+          data: { createdCount: number; skippedDuplicates: number; events: MobileEvent[] };
+        }>('/import/commit', {
+          method: 'POST',
+          body: JSON.stringify({ events, skipDuplicates }),
+        });
+        return res.data;
+      },
+      async () => {
+        const createdList: MobileEvent[] = [];
+        for (const ev of events) {
+          const payload = {
+            title: ev.title,
+            location: ev.location ?? null,
+            description: ev.description || undefined,
+            start: ev.start,
+            end: ev.end,
+            category: ev.category,
+            priority: ev.priority,
+            pomodoroCount: ev.pomodoroCount,
+            workspaceId: ev.workspaceId ?? null,
+          };
+          const created = await localFallback.createEvent(payload);
+          await enqueueOfflineCreate(created.id, payload);
+          createdList.push(created);
+        }
+        return { createdCount: createdList.length, skippedDuplicates: 0, events: createdList };
+      }
     ),
 
   // ─── Weekly Reports ────────────────────────────────────────────

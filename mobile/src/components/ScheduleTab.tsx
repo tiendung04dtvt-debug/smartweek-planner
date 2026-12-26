@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { MobileEvent } from '../api';
-import { exportEventsToIcs } from '../ics';
+import { exportEventsToCsv, exportEventsToIcs } from '../ics';
 import { CATEGORIES, getCategoryColor, type AppTheme, type ThemeMode } from '../theme';
 import { DAY_LABELS, formatDateYMD, formatHHMM, pad2 } from '../utils/date';
 
@@ -34,6 +34,7 @@ interface Props {
   onEventTap: (ev: MobileEvent) => void;
   onToggleComplete: (ev: MobileEvent) => void;
   onOpenCreate: () => void;
+  onOpenSmartImport: () => void;
 }
 
 export function ScheduleTab({
@@ -57,6 +58,7 @@ export function ScheduleTab({
   onEventTap,
   onToggleComplete,
   onOpenCreate,
+  onOpenSmartImport,
 }: Props) {
   const renderEventCard = (ev: MobileEvent) => {
     const cat = CATEGORIES.find((c) => c.key === ev.category) || CATEGORIES[0];
@@ -221,11 +223,35 @@ export function ScheduleTab({
       ) : null}
 
       <View style={styles.quickBar}>
+        {!isReadOnly ? (
+          <TouchableOpacity
+            style={[
+              styles.icsBtn,
+              {
+                flex: 1.35,
+                alignItems: 'center',
+                backgroundColor: theme.primarySoft,
+                borderColor: theme.primary,
+              },
+            ]}
+            onPress={onOpenSmartImport}
+          >
+            <Text style={{ color: theme.primaryText, fontSize: 11.5, fontWeight: '800' }}>
+              ✨ Nhập lịch AI
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           style={[styles.icsBtn, { flex: 1, alignItems: 'center', backgroundColor: theme.card, borderColor: theme.border }]}
           onPress={() => void exportEventsToIcs(activeEvents)}
         >
-          <Text style={{ color: theme.textMuted, fontSize: 11.5, fontWeight: '700' }}>📥 Xuất file lịch (.ics)</Text>
+          <Text style={{ color: theme.textMuted, fontSize: 11.5, fontWeight: '700' }}>📤 Xuất .ics</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.icsBtn, { flex: 0.9, alignItems: 'center', backgroundColor: theme.card, borderColor: theme.border }]}
+          onPress={() => void exportEventsToCsv(activeEvents)}
+        >
+          <Text style={{ color: theme.textMuted, fontSize: 11.5, fontWeight: '700' }}>📊 Excel</Text>
         </TouchableOpacity>
       </View>
 

@@ -3,6 +3,7 @@ import { getDb, isDatabaseConfigured } from "./_lib/db";
 import { handleAuthMeRoute, handlePublicAuthRoutes } from "./_routes/auth";
 import { handleChatRoutes } from "./_routes/chat";
 import { handleEventsAndReportsRoutes } from "./_routes/events";
+import { handleImportRoutes } from "./_routes/import";
 import { handleReminderRoutes } from "./_routes/reminders";
 import { handleWorkspaceRoutes } from "./_routes/workspaces";
 
@@ -67,6 +68,7 @@ async function handleApiRequest(req: Request): Promise<Response> {
     const handlers = [
       () => handleAuthMeRoute(path, method, db, auth),
       () => handleEventsAndReportsRoutes(req, url, path, method, db, auth.sub),
+      () => handleImportRoutes(req, path, method, db, auth),
       () => handleChatRoutes(req, path, method, db, auth),
       () => handleReminderRoutes(req, path, method, db, auth.sub),
       () => handleWorkspaceRoutes(req, path, method, db, auth),

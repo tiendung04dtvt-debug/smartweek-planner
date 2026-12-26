@@ -50,6 +50,7 @@ import { FamilyWorkspaceTab } from './src/components/FamilyWorkspaceTab';
 import { RemindersTab } from './src/components/RemindersTab';
 import { ReportsTab } from './src/components/ReportsTab';
 import { ScheduleTab } from './src/components/ScheduleTab';
+import { SmartImportModal } from './src/components/SmartImportModal';
 
 type TabKey = 'schedule' | 'chat' | 'groups' | 'reports' | 'reminders';
 
@@ -83,8 +84,9 @@ export default function App() {
   const [loadingEvents, setLoadingEvents] = useState(false);
   const eventsReqSeqRef = useRef(0);
 
-  // Event editor modal
+  // Event editor & Smart AI import modals
   const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<MobileEvent | null>(null);
   const [quickIn14Min, setQuickIn14Min] = useState(false);
   const [defaultWorkspaceId, setDefaultWorkspaceId] = useState('');
@@ -526,6 +528,7 @@ export default function App() {
           onEventTap={handleEventTap}
           onToggleComplete={(ev) => void handleToggleComplete(ev)}
           onOpenCreate={() => openCreateModal(false)}
+          onOpenSmartImport={() => setImportModalOpen(true)}
         />
       ) : activeTab === 'chat' ? (
         <ChatTab
@@ -539,6 +542,7 @@ export default function App() {
             await loadEvents();
             await loadReminderState();
           }}
+          onOpenSmartImport={() => setImportModalOpen(true)}
         />
       ) : activeTab === 'groups' ? (
         <FamilyWorkspaceTab
@@ -636,6 +640,38 @@ export default function App() {
         onDeleted={(id) => {
           setEvents((prev) => prev.filter((x) => x.id !== id));
           setModalOpen(false);
+        }}
+      />
+
+      <SmartImportModal
+        visible={importModalOpen}
+        theme={theme}
+        themeMode={themeMode}
+        weekAnchor={weekAnchor}
+        onClose={() => setImportModalOpen(false)}
+        onImported={async (res) => {
+          setImportModalOpen(false);
+          setActiveTab('schedule');
+          if (res.events && res.events.length > 0) {
+            const firstDate = new Date(res.events[0].start);
+            const targetMon = getMonday(firstDate);
+            if (formatDateYMD(targetMon) !== formatDateYMD(weekAnchor)) {
+              setWeekAnchor(targetMon);
+              const d = firstDate.getDay();
+              setSelectedDayIdx(d === 0 ? 6 : d - 1);
+            }
+          }
+          await loadEvents();
+          await loadReminderState();
+          pushBanner({
+            id: `ai-import-${Date.now()}`,
+            title: `✨ AI đã tạo ${res.createdCount} lịch trình mới!`,
+            body:
+              res.skippedDuplicates > 0
+                ? `Đã lưu lên Neon PostgreSQL (bỏ qua ${res.skippedDuplicates} lịch trùng lặp sẵn có).`
+                : 'Toàn bộ lịch trình đã được tối ưu và lưu lên Neon PostgreSQL.',
+            timeLabel: `${pad2(new Date().getHours())}:${pad2(new Date().getMinutes())}`,
+          });
         }}
       />
     </View>

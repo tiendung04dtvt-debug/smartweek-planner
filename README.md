@@ -27,4 +27,6 @@ Dự án áp dụng mô hình phân nhánh chuẩn gồm:
   - `feature/frontend-calendar-ui` — Giao diện lịch tuần PWA, cảnh báo trùng lịch, nhắc lịch, thống kê, xuất `.ics`, Local Fallback
   - `feature/ai-voice-search` — Trợ lý AI Gemini/Groq, Voice Chat (Groq Whisper STT + TTS), tra cứu tin tức/Wiki thời gian thực
   - `feature/ci-cd-pipeline` — Pipeline tự động kiểm thử TypeScript, kiểm tra rò rỉ `.env`, build PWA và triển khai Vercel (`.github/workflows/ci-cd.yml`)
+  - `feature/offline-sync` — Hàng đợi đồng bộ ngoại tuyến (`Offline Sync Queue`) tự động đẩy lịch tạo/sửa/xóa lúc Offline lên Neon PostgreSQL khi có mạng lại
+  - `feature/ai-smart-import` — Nhập lịch đa phương thức bằng AI (Ảnh chụp TKB, PDF, Excel `.xlsx`, `.ics`, `.csv`, văn bản mục tiêu) + tự tính khung giờ trống, phát hiện trùng lịch, tự dời giờ & lưu hàng loạt + xuất Excel `.csv`
 

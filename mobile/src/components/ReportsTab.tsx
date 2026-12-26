@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { mobileApi, type MobileEvent, type WeekReportData } from '../api';
-import { exportEventsToIcs } from '../ics';
+import { exportEventsToCsv, exportEventsToIcs } from '../ics';
 import { CATEGORIES, type AppTheme } from '../theme';
 
 interface Props {
@@ -184,13 +184,21 @@ export function ReportsTab({ theme, weekAnchor, events, onShiftWeek, onResetToda
             )}
           </View>
 
-          {/* Export ICS Card */}
+          {/* Export ICS + CSV Cards */}
           <TouchableOpacity
             onPress={() => void exportEventsToIcs(events)}
             style={[styles.exportBtn, { backgroundColor: theme.card, borderColor: theme.border }]}
           >
             <Text style={{ fontSize: 13, fontWeight: '700', color: theme.primaryText }}>
-              📥 Xuất lịch tuần này sang file .ics (Apple / Google Calendar)
+              📤 Xuất lịch tuần này sang file .ics (Apple / Google Calendar)
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => void exportEventsToCsv(events)}
+            style={[styles.exportBtn, { backgroundColor: theme.card, borderColor: theme.border }]}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>
+              📊 Xuất lịch tuần này sang bảng Excel (.csv tiếng Việt)
             </Text>
           </TouchableOpacity>
         </>
