@@ -500,12 +500,12 @@ export async function callSmartMultimodalLLM(params: {
   const startedAt = performance.now();
 
   if (geminiKey) {
-    // Prefer full gemini-flash-latest first for deep reasoning + Vision/PDF reading accuracy
+    // Fast & accurate verified multimodal models first, then full flash fallback
     const models = [
-      "gemini-flash-latest",
       "gemini-flash-lite-latest",
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite",
+      "gemini-flash-latest",
     ];
     const parts: any[] = [{ text: params.userPrompt }];
     if (params.inlineFile) {
