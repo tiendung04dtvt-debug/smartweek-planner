@@ -20,7 +20,6 @@ interface Props {
   onRecoverCloud?: () => void;
   onApplyUpdate: () => void;
   onToggleTheme: () => void;
-  onTestBanner: () => void;
   onOpenGroups: () => void;
 }
 
@@ -41,7 +40,6 @@ export function AppHeader({
   onRecoverCloud,
   onApplyUpdate,
   onToggleTheme,
-  onTestBanner,
   onOpenGroups,
 }: Props) {
   return (
@@ -114,12 +112,6 @@ export function AppHeader({
             accessibilityLabel="Đổi giao diện Sáng / Tối"
           >
             <Text style={{ fontSize: 14 }}>{themeMode === 'dark' ? '☀️' : '🌙'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.testNotifChip, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
-            onPress={onTestBanner}
-          >
-            <Text style={{ color: theme.primaryText, fontSize: 11.5, fontWeight: '700' }}>🔔 Thử báo</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -216,7 +208,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  testNotifChip: { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999 },
   updateBanner: {
     flexDirection: 'row',
     alignItems: 'center',

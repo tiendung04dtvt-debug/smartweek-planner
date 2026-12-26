@@ -90,7 +90,6 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<MobileEvent | null>(null);
-  const [quickIn14Min, setQuickIn14Min] = useState(false);
   const [defaultWorkspaceId, setDefaultWorkspaceId] = useState('');
 
   // Workspace viewer
@@ -344,10 +343,9 @@ export default function App() {
     setSelectedDayIdx(d === 0 ? 6 : d - 1);
   };
 
-  const openCreateModal = (quick14 = false, wsId = '') => {
+  const openCreateModal = (wsId = '') => {
     if (isReadOnly) return;
     setEditingEvent(null);
-    setQuickIn14Min(quick14);
     setDefaultWorkspaceId(wsId);
     setModalOpen(true);
   };
@@ -364,7 +362,6 @@ export default function App() {
       return;
     }
     setEditingEvent(ev);
-    setQuickIn14Min(false);
     setModalOpen(true);
   };
 
@@ -405,29 +402,6 @@ export default function App() {
       inAppEnabled: target.inAppEnabled,
     });
     await loadReminderState();
-  };
-
-  const handleTestDdutBanner = async () => {
-    try {
-      const res = await mobileApi.sendTestReminder();
-      pushBanner(res.notification);
-    } catch {
-      const sample = formatDdutCopy(
-        {
-          title: 'Công nghệ phần mềm',
-          start: new Date(Date.now() + settings.minutesBefore * 60_000),
-          category: 'study',
-          location: 'P.206',
-        },
-        settings.minutesBefore
-      );
-      pushBanner({
-        id: `local-test-${Date.now()}`,
-        title: sample.title,
-        body: sample.body,
-        timeLabel: sample.timeLabel,
-      });
-    }
   };
 
   const handleSyncAll = useCallback(async () => {
@@ -522,7 +496,6 @@ export default function App() {
         onRecoverCloud={handleLogout}
         onApplyUpdate={() => void forceUpdatePwa()}
         onToggleTheme={toggleTheme}
-        onTestBanner={() => void handleTestDdutBanner()}
         onOpenGroups={() => setActiveTab('groups')}
       />
 
@@ -547,7 +520,7 @@ export default function App() {
           onExitSharedCalendar={() => setViewingCalendar(null)}
           onEventTap={handleEventTap}
           onToggleComplete={(ev) => void handleToggleComplete(ev)}
-          onOpenCreate={() => openCreateModal(false)}
+          onOpenCreate={() => openCreateModal()}
           onOpenSmartImport={() => setImportModalOpen(true)}
         />
       ) : activeTab === 'chat' ? (
@@ -583,7 +556,7 @@ export default function App() {
             });
             setActiveTab('schedule');
           }}
-          onCreateSharedEvent={(wsId) => openCreateModal(false, wsId)}
+          onCreateSharedEvent={(wsId) => openCreateModal(wsId)}
         />
       ) : activeTab === 'reports' ? (
         <ReportsTab
@@ -604,7 +577,6 @@ export default function App() {
           reminderLogs={reminderLogs}
           onChangeSettings={setSettings}
           onSaveSettings={handleSaveSettings}
-          onTestDdutBanner={handleTestDdutBanner}
           onToggleTheme={toggleTheme}
           onOpenWorkspaces={() => setActiveTab('groups')}
           onLogout={handleLogout}
@@ -651,7 +623,6 @@ export default function App() {
         keyboardHeight={keyboardHeight}
         editingEvent={editingEvent}
         initialDate={selectedDayDate}
-        quickIn14Min={quickIn14Min}
         defaultWorkspaceId={defaultWorkspaceId}
         events={events}
         workspaces={workspaces}

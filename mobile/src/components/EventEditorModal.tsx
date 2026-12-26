@@ -26,7 +26,6 @@ interface Props {
   keyboardHeight: number;
   editingEvent: MobileEvent | null;
   initialDate: Date;
-  quickIn14Min: boolean;
   defaultWorkspaceId?: string;
   events: MobileEvent[];
   workspaces: WorkspaceItem[];
@@ -60,7 +59,6 @@ export function EventEditorModal({
   keyboardHeight,
   editingEvent,
   initialDate,
-  quickIn14Min,
   defaultWorkspaceId,
   events,
   workspaces,
@@ -106,19 +104,6 @@ export function EventEditorModal({
       setDateStr(toYMD(s));
       setStartTime(toHM(s));
       setEndTime(toHM(e));
-    } else if (quickIn14Min) {
-      const start = new Date(Date.now() + 14 * 60_000);
-      const end = new Date(start.getTime() + 90 * 60_000);
-      setTitle('Công nghệ phần mềm');
-      setLocation('P.206');
-      setDescription('Mang laptop để demo đồ án');
-      setCategory('study');
-      setPriority(4);
-      setPomodoroCount(3);
-      setWorkspaceId('');
-      setDateStr(toYMD(start));
-      setStartTime(toHM(start));
-      setEndTime(toHM(end));
     } else {
       setTitle('');
       setLocation('');
@@ -128,10 +113,10 @@ export function EventEditorModal({
       setPomodoroCount(1);
       setWorkspaceId(defaultWorkspaceId || '');
       setDateStr(toYMD(initialDate));
-      setStartTime('12:30');
-      setEndTime('14:00');
+      setStartTime('09:00');
+      setEndTime('10:30');
     }
-  }, [visible, editingEvent, initialDate, quickIn14Min, defaultWorkspaceId]);
+  }, [visible, editingEvent, initialDate, defaultWorkspaceId]);
 
   const timeRange = useMemo(() => {
     if (!dateStr || !startTime || !endTime) return { valid: false, startMs: 0, endMs: 0 };
