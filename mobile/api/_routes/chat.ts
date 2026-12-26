@@ -3,11 +3,12 @@ import { metric } from "@vercel/functions";
 import type { TokenPayload } from "../_lib/auth";
 import { isRateLimited, isValidIso, mapEventRow, readJson, VALID_CATEGORIES, type DbClient } from "../_lib/http";
 import { callLLM, callLLMWithWebSearch, labelForFactKey, transcribeAudio } from "../_lib/llm";
+import { buildFreeSlotsSummaryVN } from "../_lib/scheduleParser";
 import { buildWeekRefVN, formatVNTime, getVNDateKey } from "../_lib/time";
 import { buildRoleSummary } from "../_lib/workspaces";
 
 const SCHEDULE_OR_MEMORY_INTENT_RE =
-  /(thêm|tạo|đặt|lên|sửa|đổi|dời|xóa|xoá|hủy|huỷ|hoàn thành|xong)\s*(lịch|sự kiện|cuộc họp|buổi|việc|nhắc)|lịch\s*(hôm nay|ngày mai|tuần|của tôi|rảnh|trống|học|làm|sắp tới)|hôm nay\s*(tôi\s*)?(có|mấy)\s*(lịch|sự kiện|việc)|tôi là ai|tên tôi|vai trò của tôi|quyền của tôi|ghi nhớ|nhớ giúp|nhắc tôi|nhắc lịch|pomodoro|workspace|nhóm của tôi/i;
+  /(thêm|tạo|đặt|lên|xếp|sắp xếp|lập kế hoạch|sửa|đổi|dời|xóa|xoá|hủy|huỷ|hoàn thành|xong)\s*(lịch|kế hoạch|thời khóa biểu|tkb|sự kiện|cuộc họp|buổi|việc|nhắc)|lịch\s*(hôm nay|ngày mai|tuần|của tôi|rảnh|trống|học|làm|sắp tới)|khung giờ\s*(rảnh|trống)|hôm nay\s*(tôi\s*)?(có|mấy)\s*(lịch|sự kiện|việc)|tôi là ai|tên tôi|vai trò của tôi|quyền của tôi|ghi nhớ|nhớ giúp|nhắc tôi|nhắc lịch|pomodoro|workspace|nhóm của tôi/i;
 
 const WEB_SEARCH_INTENT_RE =
   /(tin tức|mới nhất|hiện nay|hiện tại|bây giờ|đang bị|bị bệnh|bị sao|nổi tiếng|tiktok|facebook|youtube|instagram|thời tiết|nhiệt độ|mưa không|giá vàng|tỷ giá|chứng khoán|bitcoin|bóng đá|tỷ số|trận đấu|trên mạng|google|tra cứu|tìm kiếm|ai là|là ai|ở đâu|khi nào|bao nhiêu tuổi|sinh năm|vì sao|tại sao|như thế nào|bạn biết|cho tôi biết|kể về|review|phim|ca sĩ|diễn viên|streamer|youtuber|idol|scandal|drama)/i;
@@ -159,34 +160,44 @@ export async function handleChatRoutes(
       ? roleSummary.workspaces.map((w: any) => `- ${w.workspaceName} (${w.workspaceTypeLabel}): ${w.positionLabel}`).join("\n")
       : `- ${roleSummary.primaryLabel}`;
 
-    const sysPrompt = `Bạn là SmartWeek AI — trợ lý quản lý lịch tuần thông minh có trí nhớ dài hạn trong PostgreSQL. Trả lời bằng tiếng Việt tự nhiên, ngắn gọn, thân thiện.
+    const freeSlotsText = buildFreeSlotsSummaryVN(
+      compactEvents.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, category: e.category })),
+      7
+    );
+
+    const sysPrompt = `Bạn là SmartWeek Super-AI — trợ lý quản lý & tối ưu lịch tuần cực thông minh có trí nhớ dài hạn trong PostgreSQL. Trả lời bằng tiếng Việt tự nhiên, súc tích, sắc sảo và chủ động.
 
 Hồ sơ: ${auth.name} (${auth.email})
 Vai trò:
 ${roleText}
 
-Bộ nhớ dài hạn:
+Bộ nhớ dài hạn (LUÔN tôn trọng thói quen/sở thích này khi tư vấn & xếp lịch):
 ${memoryText}
 
-${buildWeekRefVN()}
+${buildWeekRefVN(14)}
+
+KHUNG GIỜ TRỐNG THỰC TẾ 7 NGÀY TỚI (đã trừ lịch bận — BẮT BUỘC chọn trong khung trống này khi tự xếp lịch để KHÔNG bao giờ xếp trùng):
+${freeSlotsText}
 
 Lịch hiện tại (BẮT BUỘC dùng trường dateVN và timeVN khi nhắc đến ngày/giờ cho người dùng, KHÔNG dùng giờ UTC):
 ${JSON.stringify(compactEvents)}
 
 CHỈ trả về JSON hợp lệ theo mẫu:
 {
-  "message": "Câu trả lời cho người dùng (dùng giờ Việt Nam UTC+7)",
+  "message": "Câu trả lời thông minh cho người dùng (dùng giờ Việt Nam UTC+7, giải thích ngắn gọn lý do chọn khung giờ và cảnh báo nếu có trùng lịch)",
   "actions": [
-    { "type": "CREATE_EVENT", "data": { "title": "...", "start": "YYYY-MM-DDTHH:mm:00+07:00", "end": "YYYY-MM-DDTHH:mm:00+07:00", "category": "study|work|personal|urgent", "location": "..." } }
+    { "type": "CREATE_EVENT", "data": { "title": "...", "start": "YYYY-MM-DDTHH:mm:00+07:00", "end": "YYYY-MM-DDTHH:mm:00+07:00", "category": "study|work|personal|urgent", "location": "...", "description": "...", "priority": 3, "pomodoroCount": 2 } }
   ],
   "memories": [
     { "category": "profile|preference|habit|goal|note", "factKey": "snake_case", "factValue": "..." }
   ]
 }
-Quy tắc:
-- Chỉ thêm CREATE_EVENT khi người dùng yêu cầu đặt/thêm lịch mới; dùng định dạng ISO +07:00.
+Quy tắc thông minh:
+- Khi người dùng nhờ lên kế hoạch/xếp nhiều buổi (VD: "xếp cho tôi 3 buổi ôn thi tuần này", "lập lịch học từ danh sách việc sau"): HÃY tự chia vào các KHUNG GIỜ TRỐNG phù hợp nhất (chừa nghỉ trưa 12:00–13:30, tôn trọng thói quen trong Bộ nhớ, tự ước lượng priority 1–5 và pomodoroCount) và trả về NHIỀU action CREATE_EVENT cùng lúc (tối đa 12 lịch/lượt).
+- Trước khi tạo lịch có giờ cố định: kiểm tra xem có trùng với Lịch hiện tại không; nếu trùng, hãy cảnh báo rõ trong message và đề xuất khung giờ trống thay thế.
+- Chỉ dùng định dạng ISO +07:00 (end > start).
 - Có thể trả UPDATE_EVENT (kèm id) hoặc DELETE_EVENT (kèm id) khi người dùng yêu cầu sửa/xóa lịch cụ thể.
-- Luôn trích xuất và lưu thông tin cá nhân mới (tên, ngành học, sở thích, thói quen, mục tiêu) vào memories.`;
+- Luôn trích xuất và lưu thông tin cá nhân mới (tên, ngành học, sở thích, thói quen, khung giờ thích học, mục tiêu) vào memories.`;
 
     const useSearch = shouldUseWebSearch(cleanMsg);
     if (useSearch) {
@@ -247,18 +258,22 @@ Nếu thông tin chưa rõ ràng hoặc có nhiều nguồn khác nhau, hãy nê
 
     let serverAppliedCount = 0;
     const returnedActions: any[] = [];
-    for (const act of rawActions) {
+    for (const act of rawActions.slice(0, 12)) {
       if (act?.type === "CREATE_EVENT" && act.data?.title && isValidIso(act.data?.start) && isValidIso(act.data?.end)) {
         if (Date.parse(act.data.end) > Date.parse(act.data.start)) {
           try {
             const evId = `ev-${crypto.randomUUID()}`;
             const cat = VALID_CATEGORIES.has(act.data.category) ? act.data.category : "study";
+            const prio = Math.min(5, Math.max(1, Math.round(Number(act.data.priority ?? 2) || 2)));
+            const pomo = Math.min(20, Math.max(0, Math.round(Number(act.data.pomodoroCount ?? 0) || 0)));
+            const desc = act.data.description ? String(act.data.description).trim().slice(0, 500) : null;
             await db.sql`
-              INSERT INTO sw_events (id, user_id, title, location, start_at, end_at, category)
+              INSERT INTO sw_events (id, user_id, title, location, description, start_at, end_at, category, priority, pomodoro_count)
               VALUES (
                 ${evId}, ${userId}, ${String(act.data.title).trim().slice(0, 200)},
                 ${act.data.location ? String(act.data.location).trim().slice(0, 120) : null},
-                ${act.data.start}, ${act.data.end}, ${cat}
+                ${desc},
+                ${act.data.start}, ${act.data.end}, ${cat}, ${prio}, ${pomo}
               )
             `;
             serverAppliedCount++;

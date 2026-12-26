@@ -483,3 +483,121 @@ export async function transcribeAudio(
   metric("ai.stt.duration_ms", performance.now() - startedAt, { provider: "none", outcome: "error" });
   throw new Error(errors.join("; ") || "NO_STT_CONFIGURED");
 }
+
+/**
+ * High-intelligence multimodal JSON generator for Smart Schedule Import & Auto-Planning.
+ * Supports images (timetable photos/screenshots) and PDFs via Gemini Flash Vision,
+ * and falls back to Groq's 120B reasoning model for text/Excel/ICS/CSV inputs.
+ */
+export async function callSmartMultimodalLLM(params: {
+  systemInstruction: string;
+  userPrompt: string;
+  inlineFile?: { mimeType: string; bytes: Uint8Array } | null;
+}): Promise<{ text: string; provider: string; model: string }> {
+  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const groqKey = (process.env.GROQ_API_KEY || "").trim();
+  const errors: string[] = [];
+  const startedAt = performance.now();
+
+  if (geminiKey) {
+    // Prefer full gemini-flash-latest first for deep reasoning + Vision/PDF reading accuracy
+    const models = [
+      "gemini-flash-latest",
+      "gemini-flash-lite-latest",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+    ];
+    const parts: any[] = [{ text: params.userPrompt }];
+    if (params.inlineFile) {
+      parts.push({
+        inlineData: {
+          mimeType: params.inlineFile.mimeType,
+          data: Buffer.from(params.inlineFile.bytes).toString("base64"),
+        },
+      });
+    }
+
+    for (const model of models) {
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(25_000),
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: params.systemInstruction }] },
+              contents: [{ role: "user", parts }],
+              generationConfig: {
+                temperature: 0.25,
+                responseMimeType: "application/json",
+              },
+            }),
+          }
+        );
+        if (resp.ok) {
+          const data: any = await resp.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) {
+            metric("ai.import.llm", 1, { provider: "gemini", outcome: "success" });
+            metric("ai.import.llm_duration_ms", performance.now() - startedAt, {
+              provider: "gemini",
+              outcome: "success",
+            });
+            return { text, provider: "gemini", model };
+          }
+        } else {
+          errors.push(`GeminiImport(${model}): ${resp.status}`);
+        }
+      } catch (e: any) {
+        errors.push(`GeminiImport(${model}): ${e?.name === "TimeoutError" ? "timeout" : e?.message || "err"}`);
+      }
+    }
+  }
+
+  // Text/Excel/ICS/CSV fallback: Groq 120B reasoning model
+  if (groqKey && !params.inlineFile) {
+    const groqModels = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
+    for (const gModel of groqModels) {
+      try {
+        const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${groqKey}`,
+          },
+          signal: AbortSignal.timeout(20_000),
+          body: JSON.stringify({
+            model: gModel,
+            temperature: 0.25,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: params.systemInstruction },
+              { role: "user", content: params.userPrompt },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const data: any = await resp.json();
+          const text = data?.choices?.[0]?.message?.content;
+          if (text) {
+            metric("ai.import.llm", 1, { provider: "groq", outcome: "success" });
+            metric("ai.import.llm_duration_ms", performance.now() - startedAt, {
+              provider: "groq",
+              outcome: "success",
+            });
+            return { text, provider: "groq", model: gModel };
+          }
+        } else {
+          errors.push(`GroqImport(${gModel}): ${resp.status}`);
+        }
+      } catch (e: any) {
+        errors.push(`GroqImport(${gModel}): ${e?.name === "TimeoutError" ? "timeout" : e?.message || "err"}`);
+      }
+    }
+  }
+
+  metric("ai.import.llm", 1, { provider: "none", outcome: "error" });
+  metric("ai.import.llm_duration_ms", performance.now() - startedAt, { provider: "none", outcome: "error" });
+  throw new Error(errors.join("; ") || "IMPORT_AI_UNAVAILABLE");
+}

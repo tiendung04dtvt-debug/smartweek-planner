@@ -1,5 +1,5 @@
 // SmartWeek Mobile PWA Service Worker
-const CACHE_NAME = 'smartweek-mobile-v8';
+const CACHE_NAME = 'smartweek-mobile-v9';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
