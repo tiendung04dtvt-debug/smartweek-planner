@@ -16,6 +16,7 @@ import {
   type EventCategory,
   type ImportMode,
   type MobileEvent,
+  type NeedsClarificationItem,
   type SmartImportAnalysis,
 } from '../api';
 import { CATEGORIES, getCategoryColor, type AppTheme, type ThemeMode } from '../theme';
@@ -97,11 +98,17 @@ const MODE_OPTIONS: Array<{ key: ImportMode; icon: string; title: string; desc: 
 ];
 
 /**
- * Compresses large camera photos client-side (< 1600px JPEG) so iPhone photos upload in <0.5s
- * while keeping timetable text razor-sharp for Gemini Vision.
+ * Keeps crisp PNG screenshots lossless up to 2.4MB so tiny Vietnamese timetable/exam digits stay sharp;
+ * only compresses oversized camera photos (> 2.2MB) to 2400px high-quality JPEG (0.92).
  */
 async function compressImageIfNeeded(file: File): Promise<{ blob: Blob; name: string }> {
-  if (!file.type.startsWith('image/') || file.size <= 750 * 1024 || typeof document === 'undefined') {
+  if (!file.type.startsWith('image/') || typeof document === 'undefined') {
+    return { blob: file, name: file.name };
+  }
+  if (file.type === 'image/png' && file.size <= 2.4 * 1024 * 1024) {
+    return { blob: file, name: file.name };
+  }
+  if (file.size <= 2.2 * 1024 * 1024) {
     return { blob: file, name: file.name };
   }
   return new Promise((resolve) => {
@@ -109,7 +116,7 @@ async function compressImageIfNeeded(file: File): Promise<{ blob: Blob; name: st
     const url = URL.createObjectURL(file);
     img.onload = () => {
       try {
-        const maxDim = 1600;
+        const maxDim = 2400;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const scale = maxDim / Math.max(width, height);
@@ -137,7 +144,7 @@ async function compressImageIfNeeded(file: File): Promise<{ blob: Blob; name: st
             }
           },
           'image/jpeg',
-          0.84
+          0.92
         );
       } catch {
         URL.revokeObjectURL(url);
@@ -158,7 +165,8 @@ function toEditableDraft(item: AnalyzedImportEvent): EditableDraft {
   const activeEnd = useSuggested && item.suggestedEnd ? item.suggestedEnd : item.end;
   return {
     ...item,
-    selected: !item.isDuplicate,
+    // Auto-untick duplicates AND already-passed events so user never accidentally imports expired exam tables
+    selected: !item.isDuplicate && !item.isPast,
     useSuggested,
     editedTitle: item.title,
     editedLocation: item.location || '',
@@ -188,6 +196,8 @@ export function SmartImportModal({
 
   const [analysis, setAnalysis] = useState<SmartImportAnalysis | null>(null);
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
+  const [clarifications, setClarifications] = useState<NeedsClarificationItem[]>([]);
+  const [showOcr, setShowOcr] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -196,6 +206,8 @@ export function SmartImportModal({
     setError('');
     setAnalysis(null);
     setDrafts([]);
+    setClarifications([]);
+    setShowOcr(false);
   };
 
   const handleClose = () => {
@@ -237,12 +249,15 @@ export function SmartImportModal({
         mode,
         targetWeekStart: weekAnchor.toISOString(),
       });
-      if (!res.items || res.items.length === 0) {
-        setError('AI không tìm thấy sự kiện thời gian nào trong dữ liệu này. Hãy thử thêm ngày/giờ rõ hơn hoặc dùng chế độ "AI Tự lập kế hoạch".');
+      const missingList = Array.isArray(res.needsClarification) ? res.needsClarification : [];
+      if ((!res.items || res.items.length === 0) && missingList.length === 0) {
+        setError('AI không tìm thấy môn học hay sự kiện nào trong tệp này. Hãy dùng ảnh rõ nét hơn hoặc dán nội dung trực tiếp.');
         return;
       }
       setAnalysis(res);
-      setDrafts(res.items.map(toEditableDraft));
+      setDrafts((res.items || []).map(toEditableDraft));
+      setClarifications(missingList);
+      setShowOcr(false);
       setStep('review');
     } catch (err: any) {
       setError(err?.message || 'Không thể phân tích lịch lúc này. Vui lòng kiểm tra kết nối mạng và thử lại.');
@@ -295,6 +310,49 @@ export function SmartImportModal({
 
   const updateDraftField = (tempId: string, patch: Partial<EditableDraft>) => {
     setDrafts((prev) => prev.map((d) => (d.tempId === tempId ? { ...d, ...patch } : d)));
+  };
+
+  const promoteClarificationToManualDraft = (nc: NeedsClarificationItem) => {
+    const todayYmd = formatDateYMD(new Date());
+    const startIso = `${todayYmd}T09:00:00+07:00`;
+    const endIso = `${todayYmd}T10:30:00+07:00`;
+    const newDraft: EditableDraft = {
+      tempId: `manual-${nc.tempId}-${Date.now()}`,
+      title: nc.title,
+      start: startIso,
+      end: endIso,
+      dateVN: todayYmd,
+      timeVN: '09:00–10:30',
+      category: nc.category,
+      location: nc.location,
+      description: nc.reason,
+      priority: 3,
+      pomodoroCount: 2,
+      isAutoAdded: false,
+      aiReason: 'Bạn tự bổ sung ngày/giờ cho mục thiếu thời gian từ nguồn.',
+      sourceDateText: nc.rawDateText,
+      sourceTimeText: nc.rawTimeText,
+      isPast: false,
+      daysAgo: 0,
+      isDuplicate: false,
+      conflicts: [],
+      suggestedStart: null,
+      suggestedEnd: null,
+      suggestedDateVN: null,
+      suggestedTimeVN: null,
+      suggestionReason: null,
+      useSuggestionByDefault: false,
+      selected: true,
+      useSuggested: false,
+      editedTitle: nc.title,
+      editedLocation: nc.location || '',
+      editedDate: todayYmd,
+      editedStartHM: '09:00',
+      editedEndHM: '10:30',
+      editing: true,
+    };
+    setDrafts((prev) => [newDraft, ...prev]);
+    setClarifications((prev) => prev.filter((x) => x.tempId !== nc.tempId));
   };
 
   const handleCommit = async () => {
@@ -580,6 +638,99 @@ export function SmartImportModal({
                         ))}
                       </View>
                     ) : null}
+                    {analysis.ocrPreview ? (
+                      <View style={{ marginTop: 8 }}>
+                        <TouchableOpacity
+                          onPress={() => setShowOcr((v) => !v)}
+                          style={[
+                            styles.smallChip,
+                            { alignSelf: 'flex-start', backgroundColor: theme.card, borderColor: theme.primary },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.primaryText }}>
+                            {showOcr ? '▲ Ẩn nội dung OCR AI đọc được' : '🔍 Kiểm tra chữ AI đọc từ ảnh/tệp (OCR)'}
+                          </Text>
+                        </TouchableOpacity>
+                        {showOcr ? (
+                          <Text
+                            style={{
+                              marginTop: 6,
+                              fontSize: 11,
+                              color: theme.text,
+                              backgroundColor: theme.card,
+                              padding: 8,
+                              borderRadius: 8,
+                              lineHeight: 16,
+                            }}
+                          >
+                            {analysis.ocrPreview}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+
+                {/* Prominent Past-Schedule Alert Banner */}
+                {analysis && (analysis.stats.past ?? 0) > 0 ? (
+                  <View
+                    style={[
+                      styles.errBox,
+                      { backgroundColor: theme.warningSoft, borderColor: theme.warning },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.warningText }}>
+                      ⏳ Phát hiện {analysis.stats.past}/{analysis.stats.total} lịch ĐÃ QUA!
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: theme.textMuted, marginTop: 2, lineHeight: 16 }}>
+                      Các lịch thi/học có ngày trước hôm nay đã được tự động bỏ chọn để bạn không lưu nhầm lịch cũ. Nếu vẫn muốn lưu để lưu trữ, hãy tick chọn lại.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* Missing Date/Time Items (AI refused to hallucinate!) */}
+                {clarifications.length > 0 ? (
+                  <View
+                    style={[
+                      styles.aiSummaryCard,
+                      { backgroundColor: theme.warningSoft, borderColor: theme.warning, gap: 6 },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.warningText }}>
+                      ❓ {clarifications.length} mục thiếu ngày hoặc giờ cụ thể (AI không tự bịa)
+                    </Text>
+                    {clarifications.map((nc) => (
+                      <View
+                        key={nc.tempId}
+                        style={{
+                          backgroundColor: theme.card,
+                          borderColor: theme.border,
+                          borderWidth: 1,
+                          borderRadius: 10,
+                          padding: 8,
+                          gap: 4,
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <Text style={{ fontSize: 12.5, fontWeight: '800', color: theme.text, flex: 1 }}>
+                            {nc.title}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => promoteClarificationToManualDraft(nc)}
+                            style={[styles.smallChip, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}
+                          >
+                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.primaryText }}>
+                              + Tự nhập giờ
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                          {nc.reason}
+                          {nc.rawDateText ? ` • Ngày gốc: "${nc.rawDateText}"` : ''}
+                          {nc.rawTimeText ? ` • Giờ gốc: "${nc.rawTimeText}"` : ''}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
                 ) : null}
 
@@ -592,10 +743,14 @@ export function SmartImportModal({
                     <Text style={{ fontSize: 11, fontWeight: '700', color: theme.text }}>✓ Chọn hết</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => setDrafts((prev) => prev.map((d) => ({ ...d, selected: !d.isDuplicate })))}
+                    onPress={() =>
+                      setDrafts((prev) => prev.map((d) => ({ ...d, selected: !d.isDuplicate && !d.isPast })))
+                    }
                     style={[styles.smallChip, { backgroundColor: theme.cardAlt, borderColor: theme.border }]}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>Bỏ lịch trùng sẵn</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textMuted }}>
+                      Chỉ chọn lịch sắp tới
+                    </Text>
                   </TouchableOpacity>
                   {conflictResolvableCount > 0 ? (
                     <TouchableOpacity
@@ -671,6 +826,13 @@ export function SmartImportModal({
 
                           {/* Status Badges */}
                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                            {d.isPast ? (
+                              <View style={[styles.tagPill, { backgroundColor: theme.dangerSoft }]}>
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.danger }}>
+                                  ⏳ Đã qua{(d.daysAgo ?? 0) > 0 ? ` (${d.daysAgo} ngày trước)` : ' (hôm nay)'}
+                                </Text>
+                              </View>
+                            ) : null}
                             {d.isAutoAdded ? (
                               <View style={[styles.tagPill, { backgroundColor: theme.primarySoft }]}>
                                 <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primaryText }}>
@@ -708,6 +870,12 @@ export function SmartImportModal({
                               </View>
                             ) : null}
                           </View>
+
+                          {d.sourceDateText || d.sourceTimeText ? (
+                            <Text style={{ fontSize: 10.5, color: theme.textSubtle, marginTop: 3 }}>
+                              📄 Nguồn gốc: {[d.sourceDateText, d.sourceTimeText].filter(Boolean).join(' • ')}
+                            </Text>
+                          ) : null}
 
                           {d.aiReason ? (
                             <Text style={{ fontSize: 11, color: theme.textSubtle, marginTop: 3, fontStyle: 'italic' }}>

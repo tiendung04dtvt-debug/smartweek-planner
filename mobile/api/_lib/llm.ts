@@ -500,13 +500,21 @@ export async function callSmartMultimodalLLM(params: {
   const startedAt = performance.now();
 
   if (geminiKey) {
-    // Fast & accurate verified multimodal models first, then full flash fallback
-    const models = [
-      "gemini-flash-lite-latest",
-      "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
-      "gemini-flash-latest",
-    ];
+    // Use full Gemini Flash Vision FIRST for Images/PDFs (sharpest dense table/digit OCR);
+    // use fast Flash Lite FIRST for pure text/ICS/Excel inputs.
+    const models = params.inlineFile
+      ? [
+          "gemini-flash-latest",
+          "gemini-flash-lite-latest",
+          "gemini-3.5-flash-lite",
+          "gemini-3.1-flash-lite",
+        ]
+      : [
+          "gemini-flash-lite-latest",
+          "gemini-3.5-flash-lite",
+          "gemini-3.1-flash-lite",
+          "gemini-flash-latest",
+        ];
     const parts: any[] = [{ text: params.userPrompt }];
     if (params.inlineFile) {
       parts.push({
@@ -524,12 +532,12 @@ export async function callSmartMultimodalLLM(params: {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(25_000),
+            signal: AbortSignal.timeout(params.inlineFile ? 28_000 : 18_000),
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: params.systemInstruction }] },
               contents: [{ role: "user", parts }],
               generationConfig: {
-                temperature: 0.25,
+                temperature: params.inlineFile ? 0.1 : 0.15,
                 responseMimeType: "application/json",
               },
             }),
