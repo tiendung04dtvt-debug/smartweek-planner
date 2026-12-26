@@ -19,7 +19,9 @@ import {
   getConnectionMode,
   getPendingSyncCount,
   hydrateSession,
+  isLocalOnlySession,
   mobileApi,
+  probeCloudHealth,
   refreshPendingSyncCount,
   saveTheme,
   subscribeConnectionMode,
@@ -115,6 +117,7 @@ export default function App() {
   const keyboardVisible = keyboardHeight > 0;
   const [syncingAll, setSyncingAll] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => getPendingSyncCount());
+  const [cloudRecoverable, setCloudRecoverable] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   useEffect(() => {
@@ -258,6 +261,13 @@ export default function App() {
     if (!user || Platform.OS !== 'web' || typeof window === 'undefined') return;
     const tryAutoSync = async () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isLocalOnlySession()) {
+        const reachable = await probeCloudHealth();
+        setCloudRecoverable(reachable);
+        return;
+      }
+      setCloudRecoverable(false);
+      await probeCloudHealth();
       const res = await flushOfflineEventQueue().catch(() => ({ synced: 0, remaining: 0 }));
       if (res.synced > 0) {
         await loadEventsRef.current();
@@ -269,6 +279,7 @@ export default function App() {
         });
       }
     };
+    void tryAutoSync();
     const onOnline = () => {
       void tryAutoSync();
     };
@@ -423,6 +434,12 @@ export default function App() {
     if (!user || syncingAll) return;
     setSyncingAll(true);
     try {
+      const cloudOk = await probeCloudHealth();
+      if (isLocalOnlySession()) {
+        setCloudRecoverable(cloudOk);
+      } else {
+        setCloudRecoverable(false);
+      }
       const syncRes = await flushOfflineEventQueue().catch(() => ({ synced: 0, remaining: 0 }));
       const [hasUpdate] = await Promise.all([
         checkForPwaUpdate(),
@@ -458,6 +475,7 @@ export default function App() {
     setChatMessages([]);
     setRoleSummary(null);
     setPendingSyncCount(0);
+    setCloudRecoverable(false);
     setActiveTab('schedule');
     setUser(null);
   };
@@ -498,8 +516,10 @@ export default function App() {
         keyboardVisible={keyboardVisible}
         syncing={syncingAll}
         pendingSyncCount={pendingSyncCount}
+        cloudRecoverable={cloudRecoverable}
         updateAvailable={updateAvailable}
         onSyncAll={() => void handleSyncAll()}
+        onRecoverCloud={handleLogout}
         onApplyUpdate={() => void forceUpdatePwa()}
         onToggleTheme={toggleTheme}
         onTestBanner={() => void handleTestDdutBanner()}

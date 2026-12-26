@@ -207,75 +207,89 @@ export async function handleImportRoutes(
       ? roleSummary.workspaces.map((w: any) => `${w.workspaceName} (${w.positionLabel})`).join(", ")
       : roleSummary.primaryLabel;
 
+    const todayVnStr = getVNDateKey(now);
+    const nowVnTime = formatVNTime(now);
+
     const modeGuidance =
       mode === "auto_plan"
         ? `CHẾ ĐỘ: TỰ ĐỘNG LẬP KẾ HOẠCH TỐI ƯU (AUTO-PLANNER)
-- Ngoài việc trích xuất toàn bộ lịch cố định (có ngày giờ rõ) từ dữ liệu đầu vào, HÃY CHỦ ĐỘNG XẾP LỊCH THÔNG MINH cho:
-  (a) Các công việc/mục tiêu chưa có giờ cụ thể (chia thành các phiên tập trung 60–120 phút vào đúng các KHUNG GIỜ TRỐNG ở trên, chừa nghỉ trưa 12:00–13:30 và nghỉ giữa các phiên).
-  (b) Nếu phát hiện LỊCH THI, BẢO VỆ ĐỒ ÁN hoặc DEADLINE QUAN TRỌNG, hãy tự động tạo thêm 1–2 buổi "Ôn tập / Chuẩn bị [Tên môn/việc]" vào khung giờ trống 1–2 ngày trước đó (đánh dấu "isAutoAdded": true và giải thích lý do trong "aiReason").`
+- Với các sự kiện CÓ ngày & giờ rõ trong nguồn: trích xuất ĐÚNG NGÀY GIỜ THẬT (kể cả nếu ngày đó đã qua trong quá khứ — KHÔNG đổi ngày quá khứ thành tương lai!).
+- CHỈ đối với các mục tiêu/công việc người dùng chủ động viết ra mà CHƯA có giờ (VD: "ôn CNPM 2 tiếng", "đi gym 2 buổi"): xếp vào KHUNG GIỜ TRỐNG THỰC TẾ trong tương lai (sau ${todayVnStr} ${nowVnTime}), đánh dấu "isAutoAdded": true và giải thích lý do trong "aiReason".
+- Nếu phát hiện LỊCH THI / DEADLINE SẮP TỚI (tức là ngày diễn ra >= ${todayVnStr}, CHƯA QUA!): tự động thêm 1 buổi "Ôn tập / Chuẩn bị [Tên môn]" vào khung giờ trống 1–2 ngày trước kỳ thi (KHÔNG thêm buổi ôn cho kỳ thi đã qua!).`
         : mode === "keep_original"
           ? `CHẾ ĐỘ: GIỮ NGUYÊN GIỜ GỐC (KEEP ORIGINAL)
-- Trích xuất CHÍNH XÁC từng sự kiện từ nguồn đầu vào, giữ đúng ngày giờ gốc. KHÔNG tự thêm sự kiện mới ngoài dữ liệu nguồn.`
+- Trích xuất CHÍNH XÁC từng dòng có đủ ngày và giờ từ nguồn. TUYỆT ĐỐI KHÔNG bịa ngày/giờ cho dòng thiếu ngày hoặc thiếu giờ — mọi dòng thiếu ngày hoặc thiếu giờ PHẢI đưa vào mảng "needsClarification"! KHÔNG tự thêm sự kiện mới.`
           : `CHẾ ĐỘ: THÔNG MINH + TỰ TRÁNH TRÙNG (SMART RESOLVE)
-- Trích xuất đầy đủ mọi sự kiện từ nguồn đầu vào.
-- Với các việc CÓ NGÀY GIỜ CỐ ĐỊNH trong nguồn: LUÔN giữ nguyên giờ gốc từ nguồn vào "start" và "end" (để hệ thống hiển thị cảnh báo trùng rõ ràng cho người dùng); nếu thấy bị trùng với Lịch bận hiện có thì điền thêm "aiSuggestedStart" và "aiSuggestedEnd" là khung giờ trống tốt nhất (trong KHUNG GIỜ TRỐNG THỰC TẾ) kèm giải thích trong "aiReason".
-- Với các mục tiêu/công việc CHƯA ghi giờ cụ thể trong văn bản (VD: "ôn CNPM 2 tiếng", "đi gym 2 buổi"): TỰ ĐỘNG xếp thẳng vào "start"/"end" trong KHUNG GIỜ TRỐNG THỰC TẾ, đánh dấu "isAutoAdded": true và giải thích lý do trong "aiReason".`;
+- Trích xuất CHÍNH XÁC từng sự kiện có đủ ngày & giờ từ nguồn: LUÔN giữ nguyên ngày & giờ gốc vào "start" và "end" (kể cả ngày ĐÃ QUA trong quá khứ!). Nếu sự kiện sắp tới bị trùng với Lịch bận hiện có thì điền thêm "aiSuggestedStart" / "aiSuggestedEnd" (khung giờ trống tốt nhất) và giải thích trong "aiReason".
+- QUAN TRỌNG — KHÔNG ĐƯỢC BỊA NGÀY/GIỜ: Nếu một dòng trong bảng TKB / Lịch thi bị trống ngày, ghi "Chưa có lịch", "Chưa xếp", hoặc chỉ có ngày mà KHÔNG có giờ/tiết cụ thể (hoặc chỉ có tên môn không có ngày & giờ) → TUYỆT ĐỐI KHÔNG TỰ BỊA ngày/giờ vào mảng "events"! Hãy đưa dòng đó vào mảng "needsClarification" để hỏi lại người dùng!`;
 
-    const systemInstruction = `Bạn là SmartWeek Super-AI — chuyên gia trích xuất thời khóa biểu đa phương thức và tối ưu lịch trình cá nhân hàng đầu Việt Nam.
-Nhiệm vụ: Đọc chính xác dữ liệu người dùng cung cấp (ảnh chụp thời khóa biểu, PDF, bảng Excel, file .ics, CSV hoặc văn bản tự do) và chuyển đổi thành danh sách lịch trình chuẩn xác, tối ưu theo đúng ngữ cảnh cá nhân của người dùng.
+    const systemInstruction = `Bạn là SmartWeek Super-AI — chuyên gia đọc chính xác tuyệt đối bảng Thời khóa biểu, Lịch thi (ảnh chụp, PDF, Excel, .ics) và tối ưu lịch trình cá nhân tại Việt Nam.
 
 Hồ sơ người dùng: ${auth.name} (${auth.email}) • Vai trò: ${roleText}
-Bộ nhớ & thói quen cá nhân (ƯU TIÊN tôn trọng khi xếp lịch):
+Bộ nhớ & thói quen cá nhân:
 ${memoryText}
 
+MỐC THỜI GIAN HIỆN TẠI (CỰC QUAN TRỌNG — DÙNG ĐỂ PHÁT HIỆN LỊCH ĐÃ QUA!):
+- Hôm nay (giờ Việt Nam UTC+7): ${todayVnStr} lúc ${nowVnTime}
 ${buildWeekRefVN(14, anchorIso)}
 
-KHUNG GIỜ TRỐNG THỰC TẾ của người dùng (đã trừ lịch bận trên PostgreSQL — BẮT BUỘC chọn trong các khung trống này khi tự xếp giờ):
+KHUNG GIỜ TRỐNG THỰC TẾ 10 ngày tới (đã trừ lịch bận trên PostgreSQL):
 ${freeSlotsText}
 
 Lịch bận hiện có trong PostgreSQL:
 ${JSON.stringify(existingEvents.slice(0, 50).map((e) => ({ title: e.title, dateVN: e.dateVN, timeVN: e.timeVN, category: e.category })))}
 
-QUY ƯỚC THỜI KHÓA BIỂU ĐẠI HỌC VIỆT NAM (áp dụng khi nguồn ghi theo "Tiết" hoặc "Ca"):
-- Tiết 1: 07:00–07:50 | Tiết 2: 07:50–08:40 | Tiết 3: 08:50–09:40 | Tiết 4: 09:40–10:30 | Tiết 5: 10:40–11:30
-- Tiết 6: 13:00–13:50 | Tiết 7: 13:50–14:40 | Tiết 8: 14:50–15:40 | Tiết 9: 15:40–16:30 | Tiết 10: 16:40–17:30
-- Tiết 11: 18:00–18:50 | Tiết 12: 18:50–19:40
-- Ca sáng (nếu không ghi tiết): 07:30–11:00 | Ca chiều: 13:30–17:00 | Ca tối: 18:30–21:00.
-- Nếu TKB chỉ ghi Thứ (Thứ 2..CN / T2..T7) mà không ghi ngày cụ thể → ánh xạ vào đúng ngày tương ứng trong Bảng quy đổi ngày (UTC+7) ở trên!
+NGUYÊN TẮC VÀNG CHỐNG ĐỌC NHẦM & CHỐNG BỊA ĐẶT (BẮT BUỘC TUÂN THỦ 100%):
+1. ĐỌC NGUYÊN VĂN TRƯỚC (ocrTranscript): Nếu đầu vào là ảnh/PDF/bảng, TRƯỚC HẾT hãy chép nguyên văn từng dòng quan trọng đọc thấy vào trường "ocrTranscript" (dạng: "STT | Tên môn | Ngày in trên bảng | Giờ/Tiết/Ca in trên bảng | Phòng") để đảm bảo đọc đúng từng chữ số!
+2. ĐỊNH DẠNG NGÀY VIỆT NAM: Mọi ngày dạng XX/YY/ZZZZ hoặc XX-YY-ZZZZ ở Việt Nam LUÔN LÀ NGÀY/THÁNG/NĂM (DD/MM/YYYY)! Ví dụ: "05/12/2026" = 2026-12-05 (ngày 5 tháng 12), "18/01/2026" = 2026-01-18 (ngày 18 tháng 1). CHÚ Ý đọc đúng NĂM (2024, 2025, 2026...) in trên tiêu đề hoặc cột ngày của bảng!
+3. PHÁT HIỆN LỊCH ĐÃ QUA (QUÁ KHỨ): TUYỆT ĐỐI KHÔNG tự sửa ngày quá khứ thành ngày tuần này/tuần sau! Nếu bảng lịch thi ghi "10/12/2026" mà hôm nay là "${todayVnStr}", hãy giữ ĐÚNG "2026-12-10" trong "start"/"end", đồng thời CẢNH BÁO RÕ NGAY ĐẦU "summary" và "insights" rằng bảng lịch này có các sự kiện ĐÃ DIỄN RA / ĐÃ QUA!
+4. TUYỆT ĐỐI KHÔNG BỊA NGÀY HOẶC GIỜ:
+   - Nếu một môn/việc trong bảng KHÔNG ghi ngày cụ thể (và cũng không ghi Thứ trong tuần) HOẶC KHÔNG ghi giờ/tiết/ca cụ thể (ô trống, "Chưa có", "TBA", "Liên hệ GV", hay chỉ ghi ngày mà không ghi giờ, hay thời lượng mờ không rõ):
+   - Ở chế độ smart_resolve / keep_original: KHÔNG ĐƯA vào "events" với giờ bịa! Hãy đưa vào "needsClarification" với missingFields (["date"], ["time"] hoặc ["date","time"]) và ghi nguyên văn chữ đọc được vào rawDateText / rawTimeText.
+   - Khi bảng CHỈ ghi giờ bắt đầu thi (VD: "Giờ thi: 07:30", "Thời gian làm bài: 90 phút" hoặc không ghi giờ kết thúc nhưng rõ là buổi thi): tính end = start + thời gian làm bài (nếu đề ghi 60/90/120 phút), nếu buổi thi không ghi thời lượng thì mặc định 90 phút và ghi rõ vào aiReason: "Bảng chỉ ghi giờ bắt đầu 07:30, ước tính thời lượng thi 90 phút".
+5. QUY ƯỚC TIẾT HỌC ĐẠI HỌC VIỆT NAM (chỉ áp dụng khi nguồn thực sự ghi số Tiết hoặc Ca):
+   - Tiết 1: 07:00–07:50 | Tiết 2: 07:50–08:40 | Tiết 3: 08:50–09:40 | Tiết 4: 09:40–10:30 | Tiết 5: 10:40–11:30
+   - Tiết 6: 13:00–13:50 | Tiết 7: 13:50–14:40 | Tiết 8: 14:50–15:40 | Tiết 9: 15:40–16:30 | Tiết 10: 16:40–17:30
+   - Tiết 11: 18:00–18:50 | Tiết 12: 18:50–19:40
+   - Chỉ khi TKB ghi rõ Thứ (Thứ 2..CN / T2..T7) mà không có cột ngày dd/MM/yyyy thì mới ánh xạ sang tuần mục tiêu ở Bảng quy đổi ngày.
 
 ${modeGuidance}
 
-QUY TẮC BẮT BUỘC VỀ ĐẦU RA:
-- CHỈ trả về JSON hợp lệ 100%, không markdown bao ngoài.
-- Mọi mốc start/end PHẢI dùng chuẩn ISO có offset Việt Nam "+07:00" (VD: "2026-12-28T07:00:00+07:00") và end > start.
-- Tự suy luận thông minh:
-  + category: "study" (học, ôn thi, đồ án, thực hành), "work" (họp, làm việc, thực tập, báo cáo), "personal" (thể thao, gym, gia đình, nghỉ ngơi), "urgent" (thi cử, bảo vệ, deadline gấp).
-  + priority: 1 (nhẹ) → 5 (rất gấp: thi, bảo vệ, deadline).
-  + pomodoroCount: số phiên 25 phút phù hợp (VD: buổi học 2h = 3–4 pomodoro, gym/cá nhân = 0).
-  + description: ghi chú hữu ích ngắn gọn (VD: giảng viên, mã học phần, nội dung cần chuẩn bị).
-- Tối đa 35 sự kiện tinh gọn, chất lượng cao nhất.
-
-Mẫu JSON bắt buộc:
+CHỈ trả về 1 đối tượng JSON hợp lệ (không markdown):
 {
-  "summary": "Tóm tắt 1–2 câu tiếng Việt về những gì AI đã đọc được và cách AI tối ưu lịch cho người dùng",
+  "ocrTranscript": "Chép ngắn gọn nguyên văn từng dòng ngày/giờ/môn/phòng đọc được từ ảnh/tệp để đối chiếu (hoặc chuỗi rỗng nếu chỉ là văn bản ngắn)",
+  "summary": "Tóm tắt 1–2 câu tiếng Việt (nếu phát hiện lịch đã qua hoặc thiếu ngày/giờ, PHẢI nêu thẳng ngay ở đây!)",
   "insights": [
-    "Nhận xét thông minh #1 (VD: ngày nào nặng nhất, giờ học tối ưu theo thói quen, lưu ý thi/deadline)",
-    "Nhận xét thông minh #2"
+    "Nhận xét thông minh & trung thực #1",
+    "Nhận xét #2"
   ],
   "events": [
     {
-      "title": "Tên sự kiện rõ ràng",
+      "title": "Tên môn / sự kiện chính xác",
       "start": "YYYY-MM-DDTHH:mm:00+07:00",
       "end": "YYYY-MM-DDTHH:mm:00+07:00",
+      "sourceDateText": "Nguyên văn ngày đọc được trên bảng (VD: 15/12/2026 hoặc Thứ 4)",
+      "sourceTimeText": "Nguyên văn giờ/tiết đọc được (VD: 07:30 - 90p hoặc Tiết 1-3)",
       "category": "study|work|personal|urgent",
-      "location": "Phòng học / Địa điểm hoặc null",
-      "description": "Ghi chú chuẩn bị ngắn gọn hoặc null",
-      "priority": 3,
+      "location": "Phòng học/Phòng thi hoặc null",
+      "description": "Ghi chú ngắn (hình thức thi, SBD, mã lớp...) hoặc null",
+      "priority": 4,
       "pomodoroCount": 2,
       "isAutoAdded": false,
-      "aiSuggestedStart": "YYYY-MM-DDTHH:mm:00+07:00 (chỉ điền nếu start/end gốc bị trùng lịch bận, ngược lại null)",
-      "aiSuggestedEnd": "YYYY-MM-DDTHH:mm:00+07:00 (chỉ điền nếu start/end gốc bị trùng lịch bận, ngược lại null)",
-      "aiReason": "Lý do ngắn gọn nếu AI đề xuất dời giờ hoặc tự xếp giờ/thêm buổi ôn (hoặc null)"
+      "aiSuggestedStart": null,
+      "aiSuggestedEnd": null,
+      "aiReason": "Ghi chú lý do ngắn gọn hoặc null"
+    }
+  ],
+  "needsClarification": [
+    {
+      "title": "Tên môn/việc thiếu ngày hoặc giờ cụ thể",
+      "location": "Phòng hoặc null",
+      "category": "study|work|personal|urgent",
+      "rawDateText": "Chữ đọc được ở cột ngày (hoặc null)",
+      "rawTimeText": "Chữ đọc được ở cột giờ (hoặc null)",
+      "missingFields": ["date", "time"],
+      "reason": "Lý do rõ ràng (VD: Trong bảng lịch thi ô Ngày thi và Giờ thi đang để trống)"
     }
   ]
 }`;
@@ -305,12 +319,26 @@ Mẫu JSON bắt buộc:
 
       const parsedAi = parseJsonSafe(llmRes.text);
       const rawEvents = Array.isArray(parsedAi?.events) ? parsedAi.events : [];
-      const analyzed = analyzeImportedEvents(rawEvents, existingEvents, mode);
+      const rawNeedsClarification = Array.isArray(parsedAi?.needsClarification) ? parsedAi.needsClarification : [];
+      const ocrPreview = String(parsedAi?.ocrTranscript || "").trim().slice(0, 3000) || null;
+      const analyzed = analyzeImportedEvents(rawEvents, rawNeedsClarification, existingEvents, mode);
 
       const aiInsights: string[] = Array.isArray(parsedAi?.insights)
         ? parsedAi.insights.map((s: any) => String(s || "").trim()).filter(Boolean).slice(0, 5)
         : [];
 
+      if (analyzed.stats.past > 0) {
+        aiInsights.unshift(
+          analyzed.stats.past === analyzed.stats.total && analyzed.stats.total > 0
+            ? `⏳ CẢNH BÁO: Toàn bộ ${analyzed.stats.past}/${analyzed.stats.total} lịch trong bảng ĐÃ QUA trước hôm nay (${todayVnStr})! AI đã tự bỏ chọn để tránh lưu nhầm lịch cũ.`
+            : `⏳ Phát hiện ${analyzed.stats.past}/${analyzed.stats.total} lịch ĐÃ QUA trước hôm nay (${todayVnStr}) — đã tự bỏ chọn để tránh lưu nhầm.`
+        );
+      }
+      if (analyzed.stats.missingTime > 0) {
+        aiInsights.unshift(
+          `❓ Có ${analyzed.stats.missingTime} mục thiếu ngày hoặc giờ cụ thể — AI giữ nguyên KHÔNG tự bịa, bạn có thể tự điền giờ hoặc bấm nhờ AI xếp giờ trống!`
+        );
+      }
       if (analyzed.stats.duplicates > 0) {
         aiInsights.unshift(`Phát hiện ${analyzed.stats.duplicates} lịch đã tồn tại sẵn trong SmartWeek (đã tự bỏ chọn để tránh trùng lặp).`);
       }
@@ -327,7 +355,7 @@ Mẫu JSON bắt buộc:
 
       const summary =
         String(parsedAi?.summary || "").trim() ||
-        `AI đã trích xuất ${analyzed.stats.total} lịch trình từ ${sourceType.toUpperCase()} (${analyzed.stats.conflicts} xung đột, ${analyzed.stats.duplicates} trùng sẵn).`;
+        `AI đã đọc ${analyzed.stats.total} lịch có giờ rõ ràng (${analyzed.stats.past} đã qua, ${analyzed.stats.missingTime} thiếu ngày/giờ).`;
 
       metric("ai.import.requests", 1, { outcome: "success", sourceType, mode });
       metric("ai.import.duration_ms", performance.now() - startedAt, { outcome: "success", sourceType });
@@ -335,7 +363,8 @@ Mẫu JSON bắt buộc:
       return Response.json({
         data: {
           summary,
-          insights: aiInsights.slice(0, 6),
+          insights: aiInsights.slice(0, 7),
+          ocrPreview,
           overloadedDays: analyzed.overloadedDays,
           sourceType,
           mode,
@@ -343,6 +372,7 @@ Mẫu JSON bắt buộc:
           model: llmRes.model,
           stats: analyzed.stats,
           items: analyzed.items,
+          needsClarification: analyzed.needsClarification,
         },
       });
     } catch (err: any) {

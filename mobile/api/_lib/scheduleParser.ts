@@ -32,6 +32,10 @@ export interface AnalyzedImportEvent {
   pomodoroCount: number;
   isAutoAdded: boolean;
   aiReason: string | null;
+  sourceDateText: string | null;
+  sourceTimeText: string | null;
+  isPast: boolean;
+  daysAgo: number;
   isDuplicate: boolean;
   conflicts: ConflictDetail[];
   suggestedStart: string | null;
@@ -40,6 +44,17 @@ export interface AnalyzedImportEvent {
   suggestedTimeVN: string | null;
   suggestionReason: string | null;
   useSuggestionByDefault: boolean;
+}
+
+export interface NeedsClarificationItem {
+  tempId: string;
+  title: string;
+  location: string | null;
+  category: "study" | "work" | "personal" | "urgent";
+  rawDateText: string | null;
+  rawTimeText: string | null;
+  missingFields: Array<"date" | "time">;
+  reason: string;
 }
 
 export interface OverloadedDayWarning {
@@ -397,13 +412,16 @@ function findSmartAlternativeSlot(
  */
 export function analyzeImportedEvents(
   rawItems: any[],
+  rawNeedsClarification: any[],
   existingEvents: ExistingSlot[],
   mode: ImportMode
 ): {
   items: AnalyzedImportEvent[];
+  needsClarification: NeedsClarificationItem[];
   overloadedDays: OverloadedDayWarning[];
-  stats: { total: number; conflicts: number; duplicates: number; autoAdded: number };
+  stats: { total: number; conflicts: number; duplicates: number; autoAdded: number; past: number; missingTime: number };
 } {
+  const nowMs = Date.now();
   const existingParsed = existingEvents.map((e) => ({
     id: e.id,
     title: e.title,
@@ -423,25 +441,78 @@ export function analyzeImportedEvents(
     }));
 
   const items: AnalyzedImportEvent[] = [];
+  const needsClarification: NeedsClarificationItem[] = [];
   let conflictCount = 0;
   let dupCount = 0;
   let autoAddedCount = 0;
+  let pastCount = 0;
+
+  // Normalize explicit needsClarification items from AI (never hallucinated!)
+  if (Array.isArray(rawNeedsClarification)) {
+    for (let i = 0; i < Math.min(rawNeedsClarification.length, 30); i++) {
+      const nc = rawNeedsClarification[i];
+      const title = String(nc?.title || "").trim().slice(0, 200);
+      if (!title) continue;
+      const missing: Array<"date" | "time"> = [];
+      if (Array.isArray(nc?.missingFields)) {
+        if (nc.missingFields.includes("date")) missing.push("date");
+        if (nc.missingFields.includes("time")) missing.push("time");
+      }
+      if (missing.length === 0) missing.push("date", "time");
+      const cat = (VALID_CATEGORIES.has(nc?.category) ? nc.category : "study") as
+        | "study"
+        | "work"
+        | "personal"
+        | "urgent";
+      needsClarification.push({
+        tempId: `nc-${i + 1}`,
+        title,
+        location: nc?.location ? String(nc.location).trim().slice(0, 120) : null,
+        category: cat,
+        rawDateText: nc?.rawDateText ? String(nc.rawDateText).trim().slice(0, 80) : null,
+        rawTimeText: nc?.rawTimeText ? String(nc.rawTimeText).trim().slice(0, 80) : null,
+        missingFields: missing,
+        reason:
+          String(nc?.reason || "").trim().slice(0, 200) ||
+          `Thiếu ${missing.map((m) => (m === "date" ? "ngày cụ thể" : "giờ cụ thể")).join(" và ")} trong nguồn (AI không tự bịa).`,
+      });
+    }
+  }
 
   for (let idx = 0; idx < Math.min(rawItems.length, 45); idx++) {
     const raw = rawItems[idx];
     const title = String(raw?.title || "").trim().slice(0, 200);
+    if (!title) continue;
     const startStr = String(raw?.start || "").trim();
     const endStr = String(raw?.end || "").trim();
-    if (!title || !isValidIso(startStr) || !isValidIso(endStr)) continue;
-    const startMs = Date.parse(startStr);
-    const endMs = Date.parse(endStr);
-    if (endMs <= startMs) continue;
-
     const category = (VALID_CATEGORIES.has(raw?.category) ? raw.category : "study") as
       | "study"
       | "work"
       | "personal"
       | "urgent";
+    const location = raw?.location ? String(raw.location).trim().slice(0, 120) : null;
+
+    // If AI returned an event missing valid start/end, move it cleanly to needsClarification instead of dropping
+    if (!isValidIso(startStr) || !isValidIso(endStr) || Date.parse(endStr) <= Date.parse(startStr)) {
+      needsClarification.push({
+        tempId: `nc-ev-${idx + 1}`,
+        title,
+        location,
+        category,
+        rawDateText: raw?.sourceDateText ? String(raw.sourceDateText).trim().slice(0, 80) : null,
+        rawTimeText: raw?.sourceTimeText ? String(raw.sourceTimeText).trim().slice(0, 80) : null,
+        missingFields: [!isValidIso(startStr) ? "date" : "time"],
+        reason: "Nguồn không có đủ mốc ngày/giờ bắt đầu–kết thúc rõ ràng (AI không tự bịa).",
+      });
+      continue;
+    }
+
+    const startMs = Date.parse(startStr);
+    const endMs = Date.parse(endStr);
+    const isPast = endMs < nowMs;
+    const daysAgo = isPast ? Math.max(0, Math.floor((nowMs - endMs) / 86_400_000)) : 0;
+    if (isPast) pastCount++;
+
     const priority = Math.min(5, Math.max(1, Math.round(Number(raw?.priority ?? 2) || 2)));
     const durationMins = Math.round((endMs - startMs) / 60_000);
     const defaultPomo = category === "study" || category === "work" ? Math.min(8, Math.max(1, Math.round(durationMins / 30))) : 0;
@@ -449,10 +520,11 @@ export function analyzeImportedEvents(
       raw?.pomodoroCount !== undefined
         ? Math.min(20, Math.max(0, Math.round(Number(raw.pomodoroCount) || 0)))
         : defaultPomo;
-    const location = raw?.location ? String(raw.location).trim().slice(0, 120) : null;
     const description = raw?.description ? String(raw.description).trim().slice(0, 500) : null;
     const isAutoAdded = Boolean(raw?.isAutoAdded);
     const aiReason = raw?.aiReason ? String(raw.aiReason).trim().slice(0, 220) : null;
+    const sourceDateText = raw?.sourceDateText ? String(raw.sourceDateText).trim().slice(0, 60) : null;
+    const sourceTimeText = raw?.sourceTimeText ? String(raw.sourceTimeText).trim().slice(0, 60) : null;
 
     const normTitle = title.toLowerCase();
     const isDuplicate = existingParsed.some(
@@ -461,7 +533,7 @@ export function analyzeImportedEvents(
     if (isDuplicate) dupCount++;
 
     const conflicts: ConflictDetail[] = [];
-    if (!isDuplicate) {
+    if (!isDuplicate && !isPast) {
       for (const occ of occupied) {
         if (Math.max(startMs, occ.startMs) < Math.min(endMs, occ.endMs)) {
           conflicts.push({ title: occ.title, timeVN: occ.timeVN, source: occ.source });
@@ -476,7 +548,7 @@ export function analyzeImportedEvents(
     let suggestionReason: string | null = null;
     let useSuggestionByDefault = false;
 
-    if (conflicts.length > 0 && !isDuplicate) {
+    if (conflicts.length > 0 && !isDuplicate && !isPast) {
       conflictCount++;
       // Prefer AI's own reasoned suggested slot if valid & mathematically overlap-free; else deterministic fallback
       const aiSugStart = String(raw?.aiSuggestedStart || "").trim();
@@ -507,7 +579,7 @@ export function analyzeImportedEvents(
       }
     }
 
-    if (!isDuplicate) {
+    if (!isDuplicate && !isPast) {
       const chosenStartMs = useSuggestionByDefault && suggestedStart ? Date.parse(suggestedStart) : startMs;
       const chosenEndMs = useSuggestionByDefault && suggestedEnd ? Date.parse(suggestedEnd) : endMs;
       occupied.push({
@@ -535,6 +607,10 @@ export function analyzeImportedEvents(
       pomodoroCount,
       isAutoAdded,
       aiReason,
+      sourceDateText,
+      sourceTimeText,
+      isPast,
+      daysAgo,
       isDuplicate,
       conflicts,
       suggestedStart,
@@ -546,9 +622,11 @@ export function analyzeImportedEvents(
     });
   }
 
-  // Daily overload check across all occupied slots (only for dates touched by the import)
+  // Daily overload check across all upcoming occupied slots (only for non-past dates touched by the import)
   const importedDates = new Set(
-    items.filter((i) => !i.isDuplicate).map((i) => (i.useSuggestionByDefault && i.suggestedDateVN ? i.suggestedDateVN : i.dateVN))
+    items
+      .filter((i) => !i.isDuplicate && !i.isPast)
+      .map((i) => (i.useSuggestionByDefault && i.suggestedDateVN ? i.suggestedDateVN : i.dateVN))
   );
   const overloadedDays: OverloadedDayWarning[] = [];
   for (const dateVN of importedDates) {
@@ -567,12 +645,15 @@ export function analyzeImportedEvents(
 
   return {
     items,
+    needsClarification,
     overloadedDays,
     stats: {
       total: items.length,
       conflicts: conflictCount,
       duplicates: dupCount,
       autoAdded: autoAddedCount,
+      past: pastCount,
+      missingTime: needsClarification.length,
     },
   };
 }

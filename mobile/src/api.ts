@@ -202,6 +202,10 @@ export interface AnalyzedImportEvent {
   pomodoroCount: number;
   isAutoAdded: boolean;
   aiReason: string | null;
+  sourceDateText?: string | null;
+  sourceTimeText?: string | null;
+  isPast?: boolean;
+  daysAgo?: number;
   isDuplicate: boolean;
   conflicts: Array<{ title: string; timeVN: string; source: 'existing' | 'batch' }>;
   suggestedStart: string | null;
@@ -212,16 +216,36 @@ export interface AnalyzedImportEvent {
   useSuggestionByDefault: boolean;
 }
 
+export interface NeedsClarificationItem {
+  tempId: string;
+  title: string;
+  location: string | null;
+  category: EventCategory;
+  rawDateText: string | null;
+  rawTimeText: string | null;
+  missingFields: Array<'date' | 'time'>;
+  reason: string;
+}
+
 export interface SmartImportAnalysis {
   summary: string;
   insights: string[];
+  ocrPreview?: string | null;
   overloadedDays: Array<{ dateVN: string; totalHours: number; eventCount: number; advice: string }>;
   sourceType: 'image' | 'pdf' | 'xlsx' | 'ics' | 'csv' | 'text';
   mode: ImportMode;
   provider: string;
   model: string;
-  stats: { total: number; conflicts: number; duplicates: number; autoAdded: number };
+  stats: {
+    total: number;
+    conflicts: number;
+    duplicates: number;
+    autoAdded: number;
+    past?: number;
+    missingTime?: number;
+  };
   items: AnalyzedImportEvent[];
+  needsClarification?: NeedsClarificationItem[];
 }
 
 export interface DdutNotificationItem {
@@ -424,7 +448,7 @@ async function tryRefreshToken(): Promise<string | null> {
   return refreshInFlight;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, retryCount = 0): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -436,17 +460,17 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
   try {
     res = await fetch(`${cachedApiUrl}${path}`, { ...init, headers });
   } catch (netErr) {
-    // Auto-retry once after brief pause for iOS Safari PWA wake-from-background socket drops
-    if (!retried) {
-      await new Promise((r) => setTimeout(r, 450));
-      return request<T>(path, init, true);
+    // 2-step retry for iPhone 5G cellular handovers & wake-from-background socket drops
+    if (retryCount < 2) {
+      await new Promise((r) => setTimeout(r, retryCount === 0 ? 550 : 1200));
+      return request<T>(path, init, retryCount + 1);
     }
     throw netErr;
   }
 
-  if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
+  if (res.status === 401 && retryCount === 0 && !path.startsWith('/auth/')) {
     const fresh = await tryRefreshToken();
-    if (fresh) return request<T>(path, init, true);
+    if (fresh) return request<T>(path, init, 2);
   }
 
   const text = await res.text();
@@ -471,6 +495,32 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
 function shouldUseLocalOnly(): boolean {
   if (cachedToken?.startsWith('local-token-')) return true;
   return false;
+}
+
+export function isLocalOnlySession(): boolean {
+  return shouldUseLocalOnly();
+}
+
+export async function probeCloudHealth(): Promise<boolean> {
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    const res = await fetch(`${cachedApiUrl}/health?_t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (timer) clearTimeout(timer);
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    const ok = Boolean(data?.status === 'ok' && data?.dbConnected);
+    if (ok && !shouldUseLocalOnly()) {
+      setConnectionMode('cloud');
+    }
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 async function withFallback<T>(remote: () => Promise<T>, local: () => Promise<T>): Promise<T> {

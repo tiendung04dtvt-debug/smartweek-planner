@@ -14,8 +14,10 @@ interface Props {
   keyboardVisible: boolean;
   syncing?: boolean;
   pendingSyncCount?: number;
+  cloudRecoverable?: boolean;
   updateAvailable?: boolean;
   onSyncAll: () => void;
+  onRecoverCloud?: () => void;
   onApplyUpdate: () => void;
   onToggleTheme: () => void;
   onTestBanner: () => void;
@@ -33,8 +35,10 @@ export function AppHeader({
   keyboardVisible,
   syncing,
   pendingSyncCount = 0,
+  cloudRecoverable = false,
   updateAvailable,
   onSyncAll,
+  onRecoverCloud,
   onApplyUpdate,
   onToggleTheme,
   onTestBanner,
@@ -119,6 +123,21 @@ export function AppHeader({
           </TouchableOpacity>
         </View>
       </View>
+
+      {cloudRecoverable && onRecoverCloud ? (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={onRecoverCloud}
+          style={[styles.updateBanner, { backgroundColor: theme.warning }]}
+        >
+          <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '700', flex: 1 }}>
+            📶 5G/Wi-Fi đã có mạng Cloud (bạn đang ở phiên cục bộ)
+          </Text>
+          <Text style={{ color: '#fff', fontSize: 11.5, fontWeight: '800', textDecorationLine: 'underline' }}>
+            Đăng nhập Cloud ›
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       {updateAvailable ? (
         <TouchableOpacity
