@@ -13,7 +13,7 @@ import type {
   ReminderSettingsData,
   UserRoleSummary,
 } from '../api';
-import { exportEventsToIcs } from '../ics';
+import { exportEventsToCsv, exportEventsToIcs } from '../ics';
 import { forceUpdatePwa } from '../pwaUpdate';
 import type { AppTheme, ThemeMode } from '../theme';
 
@@ -27,7 +27,6 @@ interface Props {
   reminderLogs: any[];
   onChangeSettings: (updater: (prev: ReminderSettingsData) => ReminderSettingsData) => void;
   onSaveSettings: (override?: ReminderSettingsData) => Promise<void>;
-  onTestDdutBanner: () => Promise<void>;
   onToggleTheme: () => void;
   onOpenWorkspaces: () => void;
   onLogout: () => void;
@@ -43,7 +42,6 @@ export function RemindersTab({
   reminderLogs,
   onChangeSettings,
   onSaveSettings,
-  onTestDdutBanner,
   onToggleTheme,
   onOpenWorkspaces,
   onLogout,
@@ -79,16 +77,6 @@ export function RemindersTab({
       setStatusMsg(`✅ Đã lưu! Hệ thống sẽ nhắc trước ${settings.minutesBefore} phút.`);
     } catch {
       setStatusMsg('⚠️ Lưu cài đặt thất bại.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTest = async () => {
-    setBusy(true);
-    try {
-      await onTestDdutBanner();
-      setStatusMsg('🔔 Đã gửi thông báo thử nghiệm!');
     } finally {
       setBusy(false);
     }
@@ -224,26 +212,14 @@ export function RemindersTab({
         </View>
       </View>
 
-      {/* Save & Test */}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <TouchableOpacity
-          disabled={busy}
-          onPress={() => void handleSave()}
-          style={[styles.primaryBtn, { flex: 1, backgroundColor: theme.primary }]}
-        >
-          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Lưu cài đặt</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          disabled={busy}
-          onPress={() => void handleTest()}
-          style={[
-            styles.primaryBtn,
-            { flex: 1, backgroundColor: theme.primarySoft, borderWidth: 1, borderColor: theme.primary },
-          ]}
-        >
-          <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>🔔 Gửi thử thông báo</Text>
-        </TouchableOpacity>
-      </View>
+      {/* Save settings */}
+      <TouchableOpacity
+        disabled={busy}
+        onPress={() => void handleSave()}
+        style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+      >
+        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>💾 Lưu cài đặt nhắc lịch</Text>
+      </TouchableOpacity>
 
       {statusMsg ? (
         <Text style={{ fontSize: 12, fontWeight: '600', color: theme.primaryText }}>{statusMsg}</Text>
@@ -264,15 +240,21 @@ export function RemindersTab({
         </Text>
       </TouchableOpacity>
 
-      {/* Export .ics shortcut */}
-      <TouchableOpacity
-        onPress={() => void exportEventsToIcs(events)}
-        style={[styles.outlineBtn, { borderColor: theme.border, backgroundColor: theme.card }]}
-      >
-        <Text style={{ fontSize: 13, fontWeight: '700', color: theme.text }}>
-          📥 Xuất file lịch .ics (Apple / Google Calendar)
-        </Text>
-      </TouchableOpacity>
+      {/* Export shortcuts (.ics & Excel .csv) */}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity
+          onPress={() => void exportEventsToIcs(events)}
+          style={[styles.outlineBtn, { flex: 1, borderColor: theme.border, backgroundColor: theme.card }]}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}>📤 Xuất lịch .ics</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => void exportEventsToCsv(events)}
+          style={[styles.outlineBtn, { flex: 1, borderColor: theme.border, backgroundColor: theme.card }]}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}>📊 Xuất Excel .csv</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Reminder History */}
       {reminderLogs.length > 0 ? (

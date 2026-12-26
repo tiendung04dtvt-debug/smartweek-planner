@@ -42,40 +42,6 @@ interface EditableDraft extends AnalyzedImportEvent {
   editing: boolean;
 }
 
-const DEMO_PRESETS: Array<{ label: string; mode: ImportMode; text: string; instruction: string }> = [
-  {
-    label: '📚 Mẫu TKB đại học',
-    mode: 'smart_resolve',
-    text: `THỜI KHÓA BIỂU TUẦN NÀY:
-- Thứ 2: Tiết 1-3 Công nghệ phần mềm (Phòng A204), Tiết 7-9 Thực hành Mạng máy tính (Lab B302)
-- Thứ 3: Tiết 2-4 Cơ sở dữ liệu nâng cao (Phòng C105)
-- Thứ 4: 14:00-16:00 Họp nhóm Đồ án SmartWeek (Thư viện Tầng 3)
-- Thứ 5: Tiết 1-3 Trí tuệ nhân tạo (Phòng A301), 19:30-21:00 Tự học IELTS Speaking
-- Thứ 6: 09:00-11:00 Bảo vệ giữa kỳ CNPM (Hội trường B1) — RẤT QUAN TRỌNG`,
-    instruction: 'Nếu có môn trùng lịch hiện tại thì tự đề xuất giờ trống tối ưu, tránh giờ trưa 12:00-13:30.',
-  },
-  {
-    label: '🎯 Mẫu AI tự xếp mục tiêu',
-    mode: 'auto_plan',
-    text: `MỤC TIÊU TUẦN NÀY (CHƯA CÓ GIỜ — NHỜ AI TỰ XẾP):
-1. Ôn thi Công nghệ phần mềm (cần 2 buổi, mỗi buổi 2 tiếng)
-2. Hoàn thiện slide & báo cáo bảo vệ đồ án (cần 1 buổi 2 tiếng trước Thứ 6)
-3. Tập gym / chạy bộ nâng cao sức khỏe (2 buổi, mỗi buổi 1 tiếng buổi chiều)
-4. Đọc tài liệu PostgreSQL & luyện vấn đáp (1 buổi 1.5 tiếng)
-5. Thứ 6 lúc 15:00-16:30: Báo cáo tiến độ với giảng viên hướng dẫn (Phòng C202)`,
-    instruction: 'Ưu tiên xếp các buổi học nặng vào khung giờ trống tốt nhất, chèn khoảng nghỉ giữa các buổi và tự thêm 1 buổi tổng duyệt trước giờ gặp giảng viên.',
-  },
-  {
-    label: '🔥 Mẫu Lịch thi & Deadline',
-    mode: 'auto_plan',
-    text: `LỊCH THI & HẠN NỘP BÀI TUẦN NÀY:
-- Thứ 4 08:00-10:00: Thi giữa kỳ Cơ sở dữ liệu (Phòng B205)
-- Thứ 5 23:00: Deadline nộp báo cáo đồ án CNPM trên Portal
-- Thứ 6 13:30-15:30: Thi vấn đáp Trí tuệ nhân tạo (Phòng A102)`,
-    instruction: 'Tự động xếp thêm các buổi ôn tập 1.5-2 tiếng trước từng môn thi vào khung giờ trống hợp lý!',
-  },
-];
-
 const MODE_OPTIONS: Array<{ key: ImportMode; icon: string; title: string; desc: string }> = [
   {
     key: 'smart_resolve',
@@ -236,7 +202,7 @@ export function SmartImportModal({
 
   const handleAnalyze = async () => {
     if (!pickedFile && !rawText.trim()) {
-      setError('Hãy tải lên Ảnh TKB / Excel / PDF / .ics hoặc dán nội dung lịch (hoặc chọn 1 Mẫu thử bên dưới)!');
+      setError('Hãy tải lên Ảnh TKB / Excel / PDF / .ics hoặc dán nội dung lịch của bạn!');
       return;
     }
     setAnalyzing(true);
@@ -533,27 +499,6 @@ export function SmartImportModal({
                     );
                   })}
                 </View>
-              </View>
-
-              {/* Quick Demo Presets */}
-              <View style={{ gap: 5 }}>
-                <Text style={[styles.label, { color: theme.textMuted }]}>HOẶC DÙNG NHANH MẪU DEMO 1 CHẠM</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {DEMO_PRESETS.map((p) => (
-                    <TouchableOpacity
-                      key={p.label}
-                      onPress={() => {
-                        setRawText(p.text);
-                        setUserInstruction(p.instruction);
-                        setMode(p.mode);
-                        setError('');
-                      }}
-                      style={[styles.presetChip, { backgroundColor: theme.cardAlt, borderColor: theme.border }]}
-                    >
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.primaryText }}>{p.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
               </View>
 
               {/* Raw Text / Goals Input */}

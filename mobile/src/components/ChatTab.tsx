@@ -42,13 +42,10 @@ interface Props {
 }
 
 const QUICK_PROMPTS = [
-  { label: 'Tôi là ai?', text: 'Tôi là ai?' },
-  { label: 'Vai trò của tôi?', text: 'Vai trò của tôi là gì?' },
-  { label: 'Lịch hôm nay?', text: 'Hôm nay có lịch gì?' },
-  {
-    label: 'Thêm CNPM P.206',
-    text: 'Thêm lịch học Công nghệ phần mềm tại phòng P.206 thứ 5 lúc 12h30',
-  },
+  { label: 'Lịch hôm nay?', text: 'Hôm nay tôi có lịch gì?' },
+  { label: 'Giờ trống tuần này', text: 'Tuần này tôi rảnh vào những khung giờ nào?' },
+  { label: 'Tối ưu lịch tuần', text: 'Hãy xem lịch tuần này và gợi ý cách sắp xếp hợp lý hơn.' },
+  { label: 'Vai trò của tôi', text: 'Vai trò và nhóm hiện tại của tôi là gì?' },
 ];
 
 const MAX_RECORD_SECONDS = 60;
@@ -491,7 +488,7 @@ export function ChatTab({
           </View>
           {memories.length === 0 ? (
             <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
-              Chưa có ghi nhớ. Hãy thử nhắn hoặc nói: "Tôi là Dũng" hoặc "Ghi nhớ: Tôi thích học buổi tối".
+              Chưa có ghi nhớ. Hãy nhắn hoặc nói: "Ghi nhớ: Tôi thích học buổi tối" hoặc chia sẻ mục tiêu cá nhân của bạn.
             </Text>
           ) : (
             <ScrollView style={{ maxHeight: 118 }} contentContainerStyle={{ gap: 5 }}>
